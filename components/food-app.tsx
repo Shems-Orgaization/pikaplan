@@ -1,7 +1,7 @@
 // components/food-app.tsx
 "use client";
 
-import useSWR from "swr";
+import useSWR, { mutate as swrMutate } from "swr";
 import type { AuthChangeEvent } from "@supabase/supabase-js";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -19,6 +19,7 @@ import { View } from "@/lib/types";
 import { apiClient } from "@/lib/api-client";
 import { REMINDERS_ENABLED } from "@/lib/features";
 import { localDateStr } from "@/lib/dates";
+import { DEFAULT_MEALS_TAB, mealsPath, type MealsTab } from "@/lib/meals-tabs";
 
 import { Dashboard } from "@/components/views/dashboard";
 import { Explore } from "@/components/views/explore";
@@ -107,10 +108,12 @@ export function FoodApp({
   initialView = "home",
   selectedId,
   initialRecipe,
+  mealsTab = DEFAULT_MEALS_TAB,
 }: {
   initialView?: View;
   selectedId?: string;
   initialRecipe?: Recipe;
+  mealsTab?: MealsTab;
 }) {
   const router = useRouter();
 
@@ -230,7 +233,10 @@ export function FoodApp({
   useEffect(() => {
     const supabase = createSupabaseClient();
     const { data } = supabase.auth.onAuthStateChange((event: AuthChangeEvent) => {
-      if (event === "SIGNED_OUT") clearSessionCache();
+      if (event === "SIGNED_OUT") {
+        clearSessionCache();
+        void swrMutate(() => true, undefined, { revalidate: false });
+      }
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -445,7 +451,7 @@ export function FoodApp({
   // Changes made before the saved data arrives would be overwritten, so they are ignored.
   const toggle = (id: string) => {
     if (!mounted) return;
-    setFavorites((current) => current.includes(id) ? current.filter((v) => v !== id) : [...current, id]);
+    setFavorites((current) => current.includes(id) ? current.filter((v) => v !== id) : [id, ...current]);
   };
   const cook = (recipe: Recipe) => {
     if (!mounted) return;
@@ -472,7 +478,7 @@ export function FoodApp({
       browse: "/explore",
       pantry: "/pantry",
       planner: "/planner",
-      meals: "/meals",
+      meals: mealsPath(DEFAULT_MEALS_TAB),
       surprise: "/surprise",
       shopping: "/shopping",
       profile: "/profile",
@@ -566,7 +572,7 @@ export function FoodApp({
               {view === "surprise" && <Surprise catalog={catalog} onCook={cook} open={open} images={viewImages} onSave={toggle} favorites={favorites} defaultBudget={userBudget} />}
               {view === "detail" && selected && <Detail key={selected.id} recipe={selected} catalog={catalog} pantry={pantry} favorite={favorites.includes(selected.id)} toggle={() => toggle(selected.id)} cook={() => cook(selected)} open={open} images={viewImages} onImageChange={setImageOverrides} onGlobalImageChange={setGlobalImage} canEditImage={process.env.NEXT_PUBLIC_RECIPE_IMAGE_MODE !== "global" || isAdmin} />}
               {view === "planner" && <Planner key={`planner-${planVersion}`} recipes={catalog} open={open} shopping={shopping} setShopping={setShopping} pantry={pantry} images={viewImages} />}
-              {view === "meals" && <Meals catalog={catalog} loved={loved} history={history} open={open} images={viewImages} />}
+              {view === "meals" && <Meals tab={mealsTab} catalog={catalog} favorites={favorites} pantry={pantry} userBudget={userBudget} onToggleFavorite={toggle} open={open} images={viewImages} />}
               {view === "shopping" && <Shopping key={`shopping-${shopVersion}`} items={shopping} setItems={setShopping} userBudget={userBudget} setUserBudget={setUserBudget} />}
               {view === "profile" && <ProfileComponent />}
               {view === "settings" && <SettingsComponent userBudget={userBudget} setUserBudget={setUserBudget} dark={dark} setDark={setDark} />}

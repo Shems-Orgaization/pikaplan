@@ -1,5 +1,7 @@
-import { FoodApp } from '@/components/food-app'
+// app/meals/page.tsx
+import { redirect } from "next/navigation";
+import { DEFAULT_MEALS_TAB, mealsPath } from "@/lib/meals-tabs";
 
-export default function MealsPage() {
-  return <FoodApp initialView="meals" />
+export default function MealsIndexPage() {
+  redirect(mealsPath(DEFAULT_MEALS_TAB));
 }

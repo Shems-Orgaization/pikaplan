@@ -96,7 +96,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
     if (!newName.trim() || saving) return;
     setSaving(true);
 
-    const res = await apiClient("/api/collections", {
+    const res = await apiClient<{ collection: Collection }>("/api/collections", {
       method: "POST",
       body: JSON.stringify({
         name: newName.trim(),
@@ -107,7 +107,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
     });
 
     if (res.ok) {
-      await loadCollections(true);
+      setCollections((prev) => [{ ...res.data.collection, previewImages: res.data.collection.previewImages || [] }, ...prev]);
       setShowCreate(false);
       setNewName("");
       setNewDescription("");
@@ -124,7 +124,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
     if (!editingCollection || saving) return;
     setSaving(true);
 
-    const res = await apiClient("/api/collections", {
+    const res = await apiClient<{ collection: Collection }>("/api/collections", {
       method: "PATCH",
       body: JSON.stringify({
         id: editingCollection.id,
@@ -136,7 +136,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
     });
 
     if (res.ok) {
-      await loadCollections(true);
+      setCollections((prev) => prev.map((c) => c.id === editingCollection.id ? { ...c, ...res.data.collection } : c));
       setEditingCollection(null);
       toast.success("Collection updated");
     } else {
@@ -271,7 +271,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
                   )}
                 </button>
 
-                {c.previewImages.length > 0 && (
+                {c.previewImages && c.previewImages.length > 0 && (
                   <div className="flex gap-1 px-6 pb-4 pt-3">
                     {c.previewImages.slice(0, 4).map((url, i) => (
                       <img key={i} src={url} alt="" className="h-14 flex-1 rounded-lg object-cover" />
@@ -281,6 +281,7 @@ export function Collections({ open, images = {} }: CollectionsProps) {
 
                 <div className="absolute right-2 top-2">
                   <button
+                    aria-label="Collection options"
                     onClick={(e) => {
                       e.stopPropagation();
                       setOpenMenuId(openMenuId === c.id ? null : c.id);
@@ -451,6 +452,7 @@ function CollectionDetail({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search recipes..."
             className="w-full bg-transparent text-sm outline-none"
+            aria-label="Search recipes in collection"
           />
         </div>
       )}

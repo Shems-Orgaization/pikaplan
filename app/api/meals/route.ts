@@ -173,6 +173,16 @@ export async function POST(request: NextRequest) {
     photoUrl = body.photo_url;
   }
 
+  let cookedAt: string | null = null;
+  if (body.cooked_at !== undefined && body.cooked_at !== null) {
+    const t = typeof body.cooked_at === "string" ? Date.parse(body.cooked_at) : NaN;
+    const now = Date.now();
+    if (!Number.isFinite(t) || t > now + 60_000 || t < now - 5 * 365 * 86_400_000) {
+      return errJson("cooked_at invalid", "cooked_at_invalid", 400);
+    }
+    cookedAt = new Date(t).toISOString();
+  }
+
   const { data, error } = await supabase
     .from("user_cooking_log")
     .insert({
@@ -183,6 +193,7 @@ export async function POST(request: NextRequest) {
       rating,
       notes,
       photo_url: photoUrl,
+      ...(cookedAt ? { cooked_at: cookedAt } : {}),
     })
     .select()
     .single();
