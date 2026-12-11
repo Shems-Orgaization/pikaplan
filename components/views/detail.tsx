@@ -13,6 +13,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  Share2,
   ShoppingBag,
   Sparkles,
   UtensilsCrossed,
@@ -34,6 +35,7 @@ import { localDateStr } from "@/lib/dates";
 import { useAssistant } from "@/components/assistant-provider";
 import { DetailCollections } from "./detail-collections";
 import { DetailCookMode } from "./detail-cook-mode";
+import { DetailCookLog } from "./detail-cook-log";
 import { DetailImageControls, type ImageUpdater } from "./detail-image-controls";
 
 interface DetailProps {
@@ -157,7 +159,7 @@ export function Detail({
   const [cookMode, setCookMode] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
-  const [loggingCook, setLoggingCook] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [addingShopping, setAddingShopping] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
   const [servings, setServings] = useState(Math.min(8, Math.max(1, recipe.servings)));
@@ -181,20 +183,9 @@ export function Detail({
     [catalog, recipe.category, recipe.id],
   );
 
-  const handleStartCooking = async () => {
+  const handleStartCooking = () => {
     cook();
     setCookMode(true);
-    setLoggingCook(true);
-    const res = await apiClient("/api/meals", {
-      method: "POST",
-      body: JSON.stringify(
-        recipe.userRecipe
-          ? { user_recipe_id: recipe.id, recipe_name: recipe.name }
-          : { recipe_id: recipe.id, recipe_name: recipe.name },
-      ),
-    });
-    if (!res.ok) toast.error(res.error ?? MESSAGES.network.generic);
-    setLoggingCook(false);
   };
 
   const addMissing = async () => {
@@ -205,6 +196,24 @@ export function Detail({
     if (!res.ok) toast.error(res.error);
     else if (res.added === 0) toast("Already on your shopping list");
     else toast.success(`Added ${res.added} item${res.added === 1 ? "" : "s"} to your shopping list`);
+  };
+
+  const share = async () => {
+    const text = `${recipe.name}\n\nIngredients:\n${recipe.ingredients
+      .map((i) => `- ${i.name}${i.amount ? ` (${i.amount})` : ""}`)
+      .join("\n")}\n\nSteps:\n${recipe.instructions.map((s, n) => `${n + 1}. ${s}`).join("\n")}`;
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share(recipe.userRecipe ? { title: recipe.name, text } : { title: recipe.name, text: `${recipe.name} on PikaPlan`, url });
+        return;
+      }
+      await navigator.clipboard.writeText(recipe.userRecipe ? text : url);
+      toast.success(recipe.userRecipe ? "Recipe copied" : "Link copied");
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      toast.error("Couldn't share this recipe.");
+    }
   };
 
   const stats = [
@@ -275,16 +284,23 @@ export function Detail({
           <div className="mt-6 flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void handleStartCooking()}
-              disabled={loggingCook}
+              onClick={handleStartCooking}
               className="inline-flex h-11 items-center gap-2 rounded-full bg-accent px-6 text-sm font-semibold text-accent-foreground transition hover:opacity-90 disabled:opacity-60"
             >
-              {loggingCook ? <Loader2 className="size-4 animate-spin" /> : <UtensilsCrossed className="size-4" />}
+              <UtensilsCrossed className="size-4" />
               Let&apos;s cook
             </button>
             <button type="button" onClick={toggle} aria-pressed={favorite} className={secondaryBtn}>
               <Heart className={`size-4 ${favorite ? "fill-current text-warm" : ""}`} />
               {favorite ? "Saved" : "Save"}
+            </button>
+            <button type="button" onClick={() => setLogOpen(true)} className={secondaryBtn}>
+              <ChefHat className="size-4" />
+              I cooked this
+            </button>
+            <button type="button" onClick={() => void share()} className={secondaryBtn}>
+              <Share2 className="size-4" />
+              Share
             </button>
             {!recipe.userRecipe && (
               <>
@@ -453,17 +469,27 @@ export function Detail({
       {/* Mobile: floating cook button above the bottom nav */}
       <button
         type="button"
-        onClick={() => void handleStartCooking()}
-        disabled={loggingCook}
+        onClick={handleStartCooking}
         className="fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-40 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-accent text-sm font-semibold text-accent-foreground shadow-lg disabled:opacity-60 md:hidden"
       >
-        {loggingCook ? <Loader2 className="size-4 animate-spin" /> : <UtensilsCrossed className="size-4" />}
+        <UtensilsCrossed className="size-4" />
         Let&apos;s cook
       </button>
 
       {collectionsOpen && <DetailCollections recipeId={recipe.id} onClose={() => setCollectionsOpen(false)} />}
       {planOpen && <PlanModal recipe={recipe} servings={servings} onClose={() => setPlanOpen(false)} />}
-      {cookMode && <DetailCookMode recipe={recipe} onClose={() => setCookMode(false)} />}
+      {cookMode && (
+        <DetailCookMode
+          recipe={recipe}
+          servings={servings}
+          onClose={() => setCookMode(false)}
+          onFinish={() => {
+            setCookMode(false);
+            setLogOpen(true);
+          }}
+        />
+      )}
+      {logOpen && <DetailCookLog recipe={recipe} onClose={() => setLogOpen(false)} />}
     </div>
   );
 }

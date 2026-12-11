@@ -27,6 +27,32 @@ const list = (maxItems: number, maxChars: number) => (v: unknown) => {
   return JSON.stringify(items).length <= maxChars ? items : INVALID;
 };
 
+const ingredientList = (v: unknown) => {
+  const items = list(100, 20_000)(v);
+  if (items === INVALID) return INVALID;
+  return (items as unknown[]).flatMap((i) => {
+    if (!i || typeof i !== "object") return [];
+    const x = i as Record<string, unknown>;
+    const n = typeof x.name === "string" ? x.name.trim().slice(0, 80) : "";
+    if (!n) return [];
+    return [{
+      name: n,
+      amount: typeof x.amount === "string" ? x.amount.slice(0, 40) : "",
+      ...(typeof x.qty === "number" && Number.isFinite(x.qty) && x.qty >= 0 && x.qty <= 100_000 ? { qty: x.qty } : {}),
+      ...(typeof x.unit === "string" ? { unit: x.unit.slice(0, 24) } : {}),
+    }];
+  });
+};
+
+const stepList = (v: unknown) => {
+  const items = list(100, 20_000)(v);
+  if (items === INVALID) return INVALID;
+  return (items as unknown[])
+    .filter((s): s is string => typeof s === "string")
+    .map((s) => s.trim().slice(0, 500))
+    .filter(Boolean);
+};
+
 const imageUrl = (v: unknown) =>
   typeof v === "string" && v.length <= 2048 ? v : INVALID;
 
@@ -40,8 +66,8 @@ const RULES: Record<string, (v: unknown) => unknown> = {
   servings: num(1, 100),
   cost_min_kes: num(0, 1_000_000),
   cost_max_kes: num(0, 1_000_000),
-  ingredients: list(100, 20_000),
-  instructions: list(100, 20_000),
+  ingredients: ingredientList,
+  instructions: stepList,
   image_url: imageUrl,
   tags: list(20, 2_000),
   dietary_tags: list(20, 2_000),
@@ -94,6 +120,11 @@ export async function POST(request: NextRequest) {
 
   const { values, error: invalid } = clean(body);
   if (!values) return NextResponse.json({ error: invalid }, { status: 400 });
+
+  if (!Array.isArray(values.ingredients) || values.ingredients.length === 0 ||
+      !Array.isArray(values.instructions) || values.instructions.length === 0) {
+    return NextResponse.json({ error: "ingredients and instructions required" }, { status: 400 });
+  }
 
   const { count } = await supabase
     .from("user_recipes")
@@ -156,9 +187,10 @@ export async function PATCH(request: NextRequest) {
     .eq("id", body.id)
     .eq("user_id", user.id)
     .select()
-    .single();
+    .maybeSingle();
 
   if (error) return NextResponse.json({ error: "Unable to update." }, { status: 500 });
+  if (!data) return NextResponse.json({ error: "Recipe not found." }, { status: 404 });
   return NextResponse.json({ recipe: data });
 }
 

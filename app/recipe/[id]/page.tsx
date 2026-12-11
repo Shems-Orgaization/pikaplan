@@ -13,6 +13,7 @@ type UserRow = {
 };
 
 const MEALS: Recipe["mealType"][] = ["Breakfast", "Lunch", "Dinner", "Snack"];
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
 function mapUserRecipe(r: UserRow): Recipe {
   const time = r.total_time_minutes ?? 30;
@@ -45,14 +46,12 @@ export default async function RecipePage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!ID_RE.test(id)) redirect("/explore");
   const supabase = await createClient();
 
-  const { data } = await supabase
-    .from("recipes")
-    .select("*")
-    .or(`slug.eq.${id},id.eq.${id}`)
-    .eq("is_published", true)
-    .maybeSingle();
+  const base = () => supabase.from("recipes").select("*").eq("is_published", true).limit(1);
+  let { data } = await base().eq("id", id).maybeSingle();
+  if (!data) ({ data } = await base().eq("slug", id).maybeSingle());
 
   if (data) {
     return (

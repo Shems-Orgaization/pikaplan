@@ -5,34 +5,17 @@ import { useState } from "react";
 import { X, Plus, Trash2, Loader2, AlertCircle, Sparkles } from "lucide-react";
 import { apiClient } from "@/lib/api-client";
 import { useEscape } from "@/lib/use-escape";
+import type { UserRecipeRow } from "@/lib/meals-data";
 
 interface Ingredient {
   name: string;
   amount: string;
 }
 
-interface UserRecipe {
-  id: string;
-  name: string;
-  description: string;
-  category: string;
-  meal_type: string;
-  difficulty: string;
-  total_time_minutes: number;
-  servings: number;
-  cost_min_kes: number;
-  cost_max_kes: number;
-  ingredients: Ingredient[];
-  instructions: string[];
-  image_url: string | null;
-  tags: string[];
-  dietary_tags: string[];
-}
-
 interface UserRecipeFormProps {
-  recipe: UserRecipe | null;
+  recipe: UserRecipeRow | null;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (recipe: UserRecipeRow) => void;
   onDraftWithAi?: (idea: string) => void;
 }
 
@@ -66,7 +49,7 @@ export function UserRecipeForm({ recipe, onClose, onSaved, onDraftWithAi }: User
   const removeIngredient = (i: number) => setIngredients(ingredients.filter((_, idx) => idx !== i));
   const updateIngredient = (i: number, key: keyof Ingredient, val: string) => {
     const next = [...ingredients];
-    next[i] = { ...next[i], [key]: val };
+    next[i] = key === "amount" ? { name: next[i].name, amount: val } : { ...next[i], [key]: val };
     setIngredients(next);
   };
 
@@ -110,11 +93,11 @@ export function UserRecipeForm({ recipe, onClose, onSaved, onDraftWithAi }: User
       cost_max_kes: max,
       ingredients: cleanIngredients,
       instructions: cleanInstructions,
-      tags: [],
-      dietary_tags: [],
+      tags: recipe?.tags ?? [],
+      dietary_tags: recipe?.dietary_tags ?? [],
     };
 
-    const res = await apiClient("/api/user-recipes", {
+    const res = await apiClient<{ recipe: UserRecipeRow }>("/api/user-recipes", {
       method: isEdit ? "PATCH" : "POST",
       body: JSON.stringify(isEdit ? { id: recipe!.id, ...payload } : payload),
     });
@@ -125,7 +108,7 @@ export function UserRecipeForm({ recipe, onClose, onSaved, onDraftWithAi }: User
       return;
     }
 
-    onSaved();
+    onSaved(res.data.recipe);
     setSaving(false);
   };
 
