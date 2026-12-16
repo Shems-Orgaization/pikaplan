@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { MESSAGES } from "@/lib/messages";
+import { MESSAGES, authErrorMessage } from "@/lib/messages";
 import { AuthShell, TextField, FormMessage, SubmitButton } from "@/components/auth-shell";
 
 export default function ForgotPasswordPage() {
@@ -25,12 +25,9 @@ export default function ForgotPasswordPage() {
     setLoading(false);
 
     if (error) {
-      setError(MESSAGES.network?.generic ?? "Something went wrong. Please try again.");
+      setError(authErrorMessage(error));
     } else {
-      setMessage(
-        MESSAGES.auth?.forgotPasswordSuccess ??
-          "If an account exists for that email, we sent a secure reset link. Check your inbox (and spam)."
-      );
+      setMessage(MESSAGES.auth.forgotPasswordSuccess);
     }
   }
 

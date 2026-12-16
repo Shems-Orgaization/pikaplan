@@ -1,48 +1,55 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type InputHTMLAttributes, type ReactNode } from "react";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Carrot,
-  Cookie,
-  Eye,
-  EyeOff,
-  Heart,
-  Leaf,
-  Loader2,
-  Lock,
-  Mail,
-  Salad,
-  Soup,
-  User,
-  Wheat,
-} from "lucide-react";
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from "react";
+import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Photo } from "@/components/landing-photo";
 import { createClient } from "@/lib/supabase/client";
 import { LANDING_IMAGES } from "@/lib/landing-images";
 
+/*
+  Layout rules
+  - The page itself never scrolls: <main> is exactly one dynamic viewport tall.
+  - The form area is centred when it fits. On very short screens it scrolls
+    inside its own region (header stays put) so nothing is ever cut off.
+  - Pages with many fields (signup) pass `compact` to AuthShell: below 900px of
+    height their spacing and field heights tighten so everything still fits.
+    Short forms (login) keep the roomy default sizing.
+*/
+
 const inputBase =
-  "h-13 w-full rounded-full border border-input bg-background px-5 text-base outline-none transition placeholder:text-muted-foreground/70 focus:border-accent focus:ring-2 focus:ring-accent/20";
-const iconChip =
-  "pointer-events-none absolute left-2 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-secondary text-accent";
+  "h-12 w-full rounded-xl border border-input bg-background px-4 text-base outline-none transition placeholder:text-muted-foreground/70 focus:border-accent focus:ring-2 focus:ring-accent/20";
+const inputCompact = "[@media(max-height:900px)]:h-10";
+const labelCompact = "mb-1 [@media(max-height:900px)]:text-[13px] [@media(max-height:900px)]:leading-4";
 const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 const ringOnGreen =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#17402E]";
 
-// ---------- Brand panel content ----------
+/** className for the <form> on short auth pages (login): roomy, evenly spaced. */
+export const authFormClass = "mt-6 grid gap-4";
+
+/** className for the <form> on long auth pages (signup): tightens on short screens. Use with <AuthShell compact>. */
+export const authFormCompactClass =
+  "mt-4 grid gap-3.5 [@media(max-height:900px)]:mt-3 [@media(max-height:900px)]:gap-2.5";
+
+const CompactContext = createContext(false);
+const useCompact = () => useContext(CompactContext);
+
+// ---------- Brand panel (desktop only) ----------
 
 const ART: Record<"login" | "signup", { photo: keyof typeof LANDING_IMAGES; alt: string }> = {
   login: { photo: "pilau", alt: "Beef pilau, spiced rice with tender beef" },
   signup: { photo: "nyamaChoma", alt: "Charcoal-grilled beef with kachumbari" },
 };
-
-const STEPS = [
-  { title: "Set your budget", text: "Pick what you can spend and how much time you have." },
-  { title: "Choose a meal", text: "Browse real Kenyan meals with cost estimates." },
-  { title: "Plan, shop and cook", text: "Add it to your week, then cook step by step." },
-];
 
 function BrandPanel({
   variant,
@@ -56,8 +63,8 @@ function BrandPanel({
   const art = ART[variant];
 
   return (
-    <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-[100dvh] lg:self-start lg:p-4">
-      <div className="relative isolate flex h-full flex-col justify-between gap-6 overflow-hidden rounded-[2rem] bg-[#0F2E21] p-8 text-white shadow-2xl ring-1 ring-black/5 xl:p-10">
+    <aside className="hidden p-4 lg:block lg:h-dvh">
+      <div className="relative isolate flex h-full flex-col justify-between overflow-hidden rounded-[2rem] bg-[#0F2E21] p-8 text-white xl:p-10">
         <Photo
           srcs={LANDING_IMAGES[art.photo]}
           alt={art.alt}
@@ -65,11 +72,10 @@ function BrandPanel({
         />
         <div
           aria-hidden
-          className="absolute inset-0 -z-10 bg-linear-to-b from-[#1F5A40]/45 via-[#12301F]/60 to-[#0B2218]/95"
+          className="absolute inset-0 -z-10 bg-linear-to-b from-[#1F5A40]/30 via-[#12301F]/40 to-[#0B2218]/95"
         />
-        <div aria-hidden className="absolute -right-24 -top-24 -z-10 size-72 rounded-full bg-highlight/25 blur-3xl" />
 
-        <Link href="/" aria-label="PikaPlan home" className={`relative -ml-2 w-fit rounded-xl ${ringOnGreen}`}>
+        <Link href="/" aria-label="PikaPlan home" className={`-ml-2 w-fit rounded-xl ${ringOnGreen}`}>
           <img
             src="/logos/pikaplan-lockup-horizontal-dark-transparent.png"
             alt="PikaPlan"
@@ -77,110 +83,160 @@ function BrandPanel({
           />
         </Link>
 
-        <div className="relative">
-          <h2 className="max-w-md font-serif text-4xl leading-[1.05] tracking-tight xl:text-5xl">{headline}</h2>
+        <div>
+          <h2 className="max-w-md font-serif text-4xl leading-[1.08] tracking-tight xl:text-5xl">{headline}</h2>
           <p className="mt-3 max-w-md leading-7 text-white/80">{text}</p>
-
-          <ol className="relative mt-6 grid gap-3 pl-7">
-            <span aria-hidden className="absolute bottom-6 left-[7px] top-6 w-px bg-white/25" />
-            {STEPS.map((step, index) => (
-              <li
-                key={step.title}
-                className="relative rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-md"
-              >
-                <span
-                  aria-hidden
-                  className="absolute -left-7 top-1/2 size-3.5 -translate-y-1/2 rounded-full border-2 border-white/50 bg-[#0F2E21]"
-                />
-                <p className="text-sm font-bold">
-                  <span className="mr-2 font-serif italic text-highlight">0{index + 1}</span>
-                  {step.title}
-                </p>
-                <p className="mt-0.5 text-xs leading-5 text-white/70 [@media(max-height:780px)]:hidden">
-                  {step.text}
-                </p>
-              </li>
-            ))}
-          </ol>
         </div>
       </div>
     </aside>
   );
 }
 
-function Doodles() {
+// ---------- Mobile splash (optional, login only) ----------
+
+const SPLASH_KEY = "pikaplan:auth-splash-seen";
+const SPLASH_MS = 2500;
+const FADE_MS = 400;
+
+const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+/**
+ * Brand splash for small screens. Shows once per browser session, can be
+ * skipped with a tap, and sits on top of the real page, so the form is already
+ * loaded underneath when it fades away.
+ */
+function MobileSplash() {
+  const [phase, setPhase] = useState<"show" | "leaving" | "gone">("show");
+
+  // Already seen in this session? Remove it before the first paint.
+  useIsoLayoutEffect(() => {
+    try {
+      if (sessionStorage.getItem(SPLASH_KEY)) setPhase("gone");
+    } catch {
+      /* storage blocked: just show the splash this time */
+    }
+  }, []);
+
+  const dismiss = useCallback(() => {
+    try {
+      sessionStorage.setItem(SPLASH_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    setPhase((p) => (p === "show" ? "leaving" : p));
+  }, []);
+
+  useEffect(() => {
+    if (phase === "show") {
+      const t = window.setTimeout(dismiss, SPLASH_MS);
+      return () => window.clearTimeout(t);
+    }
+    if (phase === "leaving") {
+      const t = window.setTimeout(() => setPhase("gone"), FADE_MS);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [phase, dismiss]);
+
+  if (phase === "gone") return null;
+
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 hidden sm:block lg:hidden xl:block">
-      <Soup className="absolute left-[6%] top-[16%] size-14 -rotate-12 text-primary/20" strokeWidth={1.25} />
-      <Salad className="absolute right-[7%] top-[24%] size-16 rotate-12 text-primary/20" strokeWidth={1.25} />
-      <Wheat className="absolute bottom-[24%] left-[5%] size-14 rotate-[18deg] text-primary/20" strokeWidth={1.25} />
-      <Carrot className="absolute bottom-[12%] right-[8%] size-14 -rotate-12 text-primary/20" strokeWidth={1.25} />
-      <Cookie className="absolute left-[4%] top-[48%] size-10 rotate-6 text-primary/15" strokeWidth={1.25} />
-      <Leaf className="absolute bottom-[7%] left-[34%] size-10 -rotate-45 text-primary/20" strokeWidth={1.25} />
-      <Heart className="absolute right-[30%] top-[9%] size-7 rotate-12 text-warm/40" strokeWidth={1.5} />
-    </div>
+    <button
+      type="button"
+      onClick={dismiss}
+      aria-label="Continue to sign in"
+      className={`fixed inset-0 z-50 flex h-dvh w-full flex-col items-center bg-linear-to-b from-[#1F5A40] to-[#0F2E21] px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] text-white transition-opacity duration-[400ms] motion-reduce:transition-none lg:hidden ${ringOnGreen} ${
+        phase === "leaving" ? "pointer-events-none opacity-0" : "opacity-100"
+      }`}
+    >
+      <span className="flex flex-1 items-center justify-center">
+        <img
+          src="/logos/icon-192.png"
+          alt=""
+          aria-hidden
+          className="size-28 rounded-[1.75rem] shadow-2xl ring-1 ring-white/15"
+        />
+      </span>
+      <span className="font-serif text-2xl tracking-tight">PikaPlan</span>
+    </button>
   );
 }
+
+// ---------- Shell ----------
 
 export function AuthShell({
   variant,
   headline,
   text,
   children,
+  splash = false,
+  compact = false,
 }: {
   variant: "login" | "signup";
   headline: string;
   text: string;
   children: ReactNode;
+  /** Show the brand splash on small screens (once per session). */
+  splash?: boolean;
+  /** Tighten spacing and field heights on short screens (for long forms like signup). */
+  compact?: boolean;
 }) {
   return (
-    <main className="h-[100dvh] overflow-hidden bg-background text-foreground lg:grid lg:grid-cols-[1.05fr_1fr]">
-      <BrandPanel variant={variant} headline={headline} text={text} />
+    <CompactContext.Provider value={compact}>
+      {splash && <MobileSplash />}
 
-      <section className="relative isolate flex h-[100dvh] flex-col overflow-hidden px-3 pb-4 pt-4 sm:px-8 lg:px-12">
-        <div
-          aria-hidden
-          className="absolute inset-0 -z-10 bg-[radial-gradient(color-mix(in_oklab,var(--primary)_16%,transparent)_1.2px,transparent_1.2px)] bg-size-[26px_26px]"
-        />
-        <div aria-hidden className="absolute -right-24 -top-24 -z-10 size-80 rounded-full bg-highlight/25 blur-3xl" />
-        <div aria-hidden className="absolute -bottom-28 -left-24 -z-10 size-80 rounded-full bg-primary/10 blur-3xl" />
-        <Doodles />
+      <main className="h-dvh overflow-hidden bg-background text-foreground lg:grid lg:grid-cols-[1.05fr_1fr]">
+        <BrandPanel variant={variant} headline={headline} text={text} />
 
-        <div className="flex shrink-0 items-center justify-between">
-          <Link
-            href="/"
-            className={`inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card/80 px-4 text-sm font-semibold text-muted-foreground backdrop-blur transition-colors hover:text-foreground ${ring}`}
-          >
-            <ArrowLeft className="size-4" />
-            Back to home
-          </Link>
-          <Link href="/" aria-label="PikaPlan home" className={`flex items-center rounded-full lg:hidden ${ring}`}>
-            <img
-              src="/logos/pikaplan-lockup-horizontal-light-transparent.png"
-              alt="PikaPlan"
-              className="h-9 w-auto"
-            />
-          </Link>
-        </div>
-
-        <div className="flex min-h-0 flex-1 items-center justify-center py-4">
-          <div className="relative isolate w-full max-w-md">
-            <div aria-hidden className="absolute -right-5 -top-5 -z-10 size-40 rotate-12 rounded-[2.5rem] bg-highlight/70" />
-            <div aria-hidden className="absolute -bottom-6 -left-6 -z-10 size-44 rounded-full bg-primary/15" />
-
-            <div className="relative rounded-[2rem] border border-border bg-card px-4 pb-8 pt-10 shadow-[0_30px_80px_-30px_color-mix(in_oklab,var(--primary)_55%,transparent)] sm:px-8 sm:pb-9">
+        <section
+          className={`flex h-dvh min-w-0 flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] sm:px-10 lg:px-12 ${
+            compact
+              ? "[@media(max-height:900px)]:pb-[max(0.5rem,env(safe-area-inset-bottom))] [@media(max-height:900px)]:pt-[max(0.5rem,env(safe-area-inset-top))]"
+              : ""
+          }`}
+        >
+          <header className="flex shrink-0 items-center justify-between">
+            <Link
+              href="/"
+              className={`-ml-3 inline-flex h-10 items-center ${compact ? "[@media(max-height:900px)]:h-9" : ""} gap-2 rounded-full px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground ${ring}`}
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+              Back to home
+            </Link>
+            <Link href="/" aria-label="PikaPlan home" className={`flex items-center rounded-lg lg:hidden ${ring}`}>
               <img
-                src="/logos/icon-192.png"
-                alt=""
-                aria-hidden
-                className="absolute left-1/2 top-0 size-14 -translate-x-1/2 -translate-y-1/2 rounded-2xl shadow-lg ring-4 ring-background"
+                src="/logos/pikaplan-lockup-horizontal-light-transparent.png"
+                alt="PikaPlan"
+                className="h-8 w-auto"
               />
-              {children}
-            </div>
+            </Link>
+          </header>
+
+          {/* m-auto centres the form when it fits and falls back to top-aligned scrolling when it doesn't */}
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
+            <div className={`m-auto w-full max-w-sm py-4 ${compact ? "[@media(max-height:900px)]:py-1" : ""}`}>{children}</div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </CompactContext.Provider>
+  );
+}
+
+// ---------- Heading ----------
+
+export function AuthHeading({ title, subtitle }: { title: string; subtitle?: string }) {
+  const compact = useCompact();
+  return (
+    <div>
+      <h1 className={`font-serif text-3xl tracking-tight ${compact ? "[@media(max-height:900px)]:text-2xl" : ""}`}>
+        {title}
+      </h1>
+      {subtitle && (
+        <p className={`text-sm text-muted-foreground ${compact ? "mt-1.5 [@media(max-height:900px)]:hidden" : "mt-2"}`}>
+          {subtitle}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -189,23 +245,15 @@ export function AuthShell({
 export function TextField({
   id,
   label,
-  type,
   ...props
 }: { id: string; label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  const Icon = type === "email" ? Mail : id === "name" ? User : null;
+  const compact = useCompact();
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
+      <label htmlFor={id} className={`block text-sm font-semibold ${compact ? labelCompact : "mb-1.5"}`}>
         {label}
       </label>
-      <div className="relative">
-        {Icon && (
-          <span aria-hidden className={iconChip}>
-            <Icon className="size-4" />
-          </span>
-        )}
-        <input id={id} type={type} {...props} className={`${inputBase} ${Icon ? "pl-14" : ""}`} />
-      </div>
+      <input id={id} {...props} className={`${inputBase} ${compact ? inputCompact : ""}`} />
     </div>
   );
 }
@@ -217,6 +265,7 @@ export function PasswordField({
   onChange,
   autoComplete,
   hint,
+  labelAction,
 }: {
   id: string;
   label: string;
@@ -224,17 +273,28 @@ export function PasswordField({
   onChange: (value: string) => void;
   autoComplete: string;
   hint?: string;
+  /** Optional element shown on the right of the label row, e.g. a "Forgot password?" link. */
+  labelAction?: ReactNode;
 }) {
   const [show, setShow] = useState(false);
+  const compact = useCompact();
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-sm font-semibold">
-        {label}
-      </label>
+      <div className={`flex items-baseline justify-between gap-3 ${compact ? "mb-1" : "mb-1.5"}`}>
+        <label
+          htmlFor={id}
+          className={`text-sm font-semibold ${compact ? "[@media(max-height:900px)]:text-[13px] [@media(max-height:900px)]:leading-4" : ""}`}
+        >
+          {label}
+        </label>
+        {labelAction ??
+          (hint && (
+            <span id={`${id}-hint`} className="text-xs text-muted-foreground">
+              {hint}
+            </span>
+          ))}
+      </div>
       <div className="relative">
-        <span aria-hidden className={iconChip}>
-          <Lock className="size-4" />
-        </span>
         <input
           id={id}
           type={show ? "text" : "password"}
@@ -242,33 +302,33 @@ export function PasswordField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           autoComplete={autoComplete}
-          aria-describedby={hint ? `${id}-hint` : undefined}
-          className={`${inputBase} pl-14 pr-14`}
+          aria-describedby={hint && !labelAction ? `${id}-hint` : undefined}
+          className={`${inputBase} pr-12 ${compact ? inputCompact : ""}`}
         />
         <button
           type="button"
           onClick={() => setShow((v) => !v)}
           aria-label={show ? "Hide password" : "Show password"}
           aria-pressed={show}
-          className={`absolute right-2 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground ${ring}`}
+          className={`absolute right-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-foreground ${ring}`}
         >
           {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
         </button>
       </div>
-      {hint && (
-        <p id={`${id}-hint`} className="mt-1.5 pl-2 text-xs text-muted-foreground">
-          {hint}
-        </p>
-      )}
     </div>
   );
 }
 
 export function FormMessage({ kind, children }: { kind: "error" | "success" | "info"; children: ReactNode }) {
+  const compact = useCompact();
   return (
     <p
       role={kind === "error" ? "alert" : "status"}
-      className={`rounded-2xl border px-4 py-3 text-sm ${
+      className={`rounded-xl border text-sm ${
+        compact
+          ? "px-3.5 py-2.5 [@media(max-height:900px)]:py-2 [@media(max-height:900px)]:text-[13px] [@media(max-height:900px)]:leading-snug"
+          : "px-4 py-3"
+      } ${
         kind === "error"
           ? "border-destructive/30 bg-destructive/5 text-destructive"
           : kind === "info"
@@ -290,21 +350,20 @@ export function SubmitButton({
   loadingText: string;
   children: ReactNode;
 }) {
+  const compact = useCompact();
   return (
     <button
       type="submit"
       disabled={loading}
-      className={`group inline-flex h-14 w-full items-center justify-between gap-3 rounded-full bg-primary pl-12 pr-2 text-sm font-bold text-primary-foreground transition hover:opacity-95 disabled:opacity-60 ${ring} focus-visible:ring-offset-2 focus-visible:ring-offset-card`}
+      className={`inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-95 disabled:opacity-60 ${compact ? "[@media(max-height:900px)]:h-11" : ""} ${ring} focus-visible:ring-offset-2 focus-visible:ring-offset-background`}
     >
-      <span className="flex-1 text-center">{loading ? loadingText : children}</span>
-      <span className="flex size-10 items-center justify-center rounded-full bg-highlight text-highlight-foreground transition group-hover:translate-x-0.5">
-        {loading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-      </span>
+      {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
+      {loading ? loadingText : children}
     </button>
   );
 }
 
-// ---------- Optional Google helper (unchanged) ----------
+// ---------- Optional Google helper (logic unchanged) ----------
 
 export const googleEnabled = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === "true";
 
@@ -316,6 +375,7 @@ export function GoogleButton({
   onError: (message: string) => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const compact = useCompact();
   if (!googleEnabled) return null;
 
   async function start() {
@@ -336,7 +396,7 @@ export function GoogleButton({
         type="button"
         onClick={start}
         disabled={loading}
-        className={`inline-flex h-13 w-full items-center justify-center gap-3 rounded-full border border-border bg-background px-6 text-sm font-semibold transition hover:bg-secondary disabled:opacity-60 ${ring}`}
+        className={`inline-flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-border bg-background px-6 text-sm font-semibold transition hover:bg-secondary disabled:opacity-60 ${compact ? "[@media(max-height:900px)]:h-10" : ""} ${ring}`}
       >
         {loading ? (
           <Loader2 className="size-4 animate-spin" />
