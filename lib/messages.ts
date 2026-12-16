@@ -9,8 +9,9 @@ export const MESSAGES = {
     linkProblem:
       "We couldn't finish that link. If you just confirmed your email, sign in below. Otherwise request a new link.",
     invalidCredentials: "Incorrect email or password.",
-    emailNotConfirmed: "Please confirm your email before signing in.",
-    accountExists: "An account may already exist for this email.",
+    emailNotConfirmed: "Please confirm your email first. Check your inbox (and spam folder).",
+    accountExists:
+      "This email is already registered. Sign in instead, or use “Forgot password” if you can't remember it.",
     invalidEmail: "That email address doesn't look right.",
     checkEmail: "Account created. Check your email to confirm your account, then sign in.",
     resetSent: "If an account exists for that email, a password reset link is on its way.",
@@ -51,17 +52,13 @@ export const MESSAGES = {
   },
 } as const;
 
-// Our own API routes only send short, safe messages for client mistakes,
-// so those can be shown. Anything long or odd is replaced by a standard message.
 function safeServerMessage(message?: string): string | undefined {
   if (typeof message !== "string") return undefined;
   const text = message.trim();
-  // Machine codes like "weak_password" are not for users.
   if (/^[A-Za-z0-9_.-]+$/.test(text)) return undefined;
   return text.length > 0 && text.length <= 120 ? text : undefined;
 }
 
-/** For responses from our own /api routes. */
 export function errorMessage(status?: number, serverMessage?: string): string {
   switch (status) {
     case 400:
@@ -84,7 +81,6 @@ export function errorMessage(status?: number, serverMessage?: string): string {
   }
 }
 
-/** For errors returned by supabase.auth.* calls (sign in, sign up, update password, reset). */
 export function authErrorMessage(error: { code?: string; status?: number; name?: string }): string {
   switch (error.code) {
     case "invalid_credentials":
@@ -110,13 +106,18 @@ export function authErrorMessage(error: { code?: string; status?: number; name?:
     case "session_expired":
     case "reauthentication_needed":
       return MESSAGES.auth.sessionExpired;
+    case "signup_disabled":
+      return "New sign-ups are closed right now. Please try again later.";
+    case "user_banned":
+      return "This account has been disabled. Please contact support.";
+    case "validation_failed":
+      return MESSAGES.request.invalid;
   }
   if (error.name === "AuthRetryableFetchError") return MESSAGES.network.unreachable;
   if (error.status === 429) return MESSAGES.auth.tooManyAttempts;
   return MESSAGES.network.generic;
 }
 
-/** For errors from supabase.from(...) calls made straight from a component. */
 export function dbErrorMessage(error: { code?: string }): string {
   switch (error.code) {
     case "23505":

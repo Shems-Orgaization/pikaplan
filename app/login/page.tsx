@@ -1,141 +1,116 @@
 "use client";
 
-import { FormEvent, useEffect, useState, Suspense } from "react";
+import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { MESSAGES } from "@/lib/messages";
 import { Loader2 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { MESSAGES, authErrorMessage } from "@/lib/messages";
 import {
+  AuthHeading,
   AuthShell,
   FormMessage,
   GoogleButton,
   PasswordField,
   SubmitButton,
   TextField,
+  authFormClass,
 } from "@/components/auth-shell";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextRoute = searchParams.get("next") || "/dashboard";
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const confirmed = searchParams.get("confirmed");
     const reason = searchParams.get("reason");
-    const errorParam = searchParams.get("error");
+    if (reason === "idle") setNotice(MESSAGES.auth.signOutIdle);
+    else if (reason === "expired") setNotice(MESSAGES.auth.sessionExpired);
+    else if (searchParams.get("error") === "auth") setNotice(MESSAGES.auth.linkProblem);
 
-    if (confirmed === "1") {
-      setNotice("Email confirmed successfully. You can now sign in.");
-    } else if (reason === "idle") {
-      setNotice(MESSAGES.auth.signOutIdle);
-    } else if (errorParam === "auth") {
-      setNotice(MESSAGES.auth.linkExpired);
-    } else if (reason === "expired") {
-      setNotice(MESSAGES.auth.sessionExpired);
+    // Strip stale query params so switching back to this tab later doesn't
+    // keep showing "We couldn't finish that link".
+    if (searchParams.toString()) {
+      router.replace("/login");
     }
-  }, [searchParams]);
+  }, [searchParams, router]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
     setNotice("");
+    setUnconfirmed(false);
     setLoading(true);
-
-    const { error } = await createClient().auth.signInWithPassword({
-      email,
+    const { error: authError } = await createClient().auth.signInWithPassword({
+      email: email.trim(),
       password,
     });
-
     setLoading(false);
 
-    if (error) {
-      if (error.message.toLowerCase().includes("confirm")) {
-        setError("Please confirm your email before signing in.");
-      } else {
-        setError(MESSAGES.auth.invalidCredentials);
-      }
-      return;
+    if (authError) {
+      setUnconfirmed(authError.code === "email_not_confirmed");
+      return setError(authErrorMessage(authError));
     }
 
-    router.replace(nextRoute);
+    const next = searchParams.get("next");
+    const dest =
+      next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")
+        ? next
+        : "/dashboard";
+    router.replace(dest === "/" ? "/dashboard" : dest);
     router.refresh();
+  }
+
+  async function resend() {
+    const { error: e } = await createClient().auth.resend({ type: "signup", email: email.trim() });
+    if (e) setError(authErrorMessage(e));
+    else {
+      setError("");
+      setNotice("Confirmation email sent. Check your inbox.");
+    }
   }
 
   return (
     <>
-      <h1 className="text-center font-serif text-4xl tracking-tight">Welcome back.</h1>
-      <p className="mt-3 text-center text-sm leading-6 text-muted-foreground">
-        Sign in to keep your meals, pantry, planner and preferences synced.
-      </p>
+      <AuthHeading title="Welcome back" subtitle="Sign in to your PikaPlan account." />
 
-      <form onSubmit={submit} className="mt-6 grid gap-4">
-        {notice && (
-          <FormMessage kind={notice.includes("confirmed") ? "success" : "info"}>
-            {notice}
-          </FormMessage>
-        )}
-
-        <GoogleButton label="Continue with Google" onError={() => setError(MESSAGES.network.generic)} />
-
-        <div className="relative">
-          <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-border" />
-          </div>
-          <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-background px-2 text-muted-foreground">Or continue with email</span>
-          </div>
-        </div>
-
-        <TextField
-          id="email"
-          label="Email"
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          autoComplete="email"
-          placeholder="you@example.com"
-        />
-        <div>
-          <PasswordField
-            id="password"
-            label="Password"
-            value={password}
-            onChange={setPassword}
-            autoComplete="current-password"
-          />
-          <div className="mt-2 text-right">
-            <Link
-              href="/forgot-password"
-              className="rounded text-sm font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
+      <form onSubmit={submit} className={authFormClass}>
+        {notice && <FormMessage kind="info">{notice}</FormMessage>}
+        <GoogleButton label="Continue with Google" onError={setError} />
+        <TextField id="email" label="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" />
+        <PasswordField
+          id="password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+          labelAction={
+            <Link href="/forgot-password" className="text-sm font-semibold text-accent hover:underline">
               Forgot password?
             </Link>
-          </div>
-        </div>
-
+          }
+        />
         {error && <FormMessage kind="error">{error}</FormMessage>}
-
-        <SubmitButton loading={loading} loadingText="Signing in…">
-          Sign in
-        </SubmitButton>
+        {unconfirmed && (
+          <button
+            type="button"
+            onClick={() => void resend()}
+            className="text-sm font-semibold text-accent hover:underline"
+          >
+            Resend confirmation email
+          </button>
+        )}
+        <SubmitButton loading={loading} loadingText="Signing in…">Sign in</SubmitButton>
       </form>
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
-        Don&apos;t have an account?{" "}
-        <Link
-          href="/signup"
-          className="rounded font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          Create account
-        </Link>
+        New here?{" "}
+        <Link href="/signup" className="font-semibold text-accent hover:underline">Create account</Link>
       </p>
     </>
   );
@@ -145,16 +120,11 @@ export default function LoginPage() {
   return (
     <AuthShell
       variant="login"
+      splash
       headline="Welcome back to your kitchen."
       text="Sign in to pick up your meals, pantry and plans right where you left off."
     >
-      <Suspense
-        fallback={
-          <div className="flex h-64 items-center justify-center">
-            <Loader2 className="size-8 animate-spin text-accent" />
-          </div>
-        }
-      >
+      <Suspense fallback={<div className="flex h-64 items-center justify-center"><Loader2 className="size-8 animate-spin text-accent" /></div>}>
         <LoginForm />
       </Suspense>
     </AuthShell>
