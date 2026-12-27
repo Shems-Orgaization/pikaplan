@@ -1,5 +1,5 @@
 // components/landing-assistant.tsx
-// "Meet Chakula" section: a clickable demo of the in-app assistant.
+// "Meet PikaPlan" section: a clickable demo of the in-app assistant.
 // The conversations are scripted examples (labelled as such). Nothing here calls an AI.
 "use client";
 
@@ -119,7 +119,7 @@ const focus =
 
 function ThinkingDots() {
   return (
-    <div className="flex items-center gap-1.5 py-1" role="status" aria-label="Chakula is thinking">
+    <div className="flex items-center gap-1.5 py-1" role="status" aria-label="PikaPlan is thinking">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
@@ -167,10 +167,10 @@ export function AssistantShowcase() {
           </span>
           <h2 className="mt-5 text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
             Just ask{" "}
-            <span className="font-serif font-normal italic text-primary">Chakula.</span>
+            <span className="font-serif font-normal italic text-primary">PikaPlan.</span>
           </h2>
           <p className="mt-5 max-w-lg text-base leading-8 text-muted-foreground sm:text-lg">
-            Plan your week, update your pantry or get unstuck mid-recipe. Type it the way you would say it. Chakula
+            Plan your week, update your pantry or get unstuck mid-recipe. Type it the way you would say it. PikaPlan
             proposes, you decide.
           </p>
 
@@ -195,7 +195,7 @@ export function AssistantShowcase() {
                   <Sparkles className="size-4" />
                 </span>
                 <div>
-                  <p className="text-sm font-extrabold leading-tight">Chakula assistant</p>
+                  <p className="text-sm font-extrabold leading-tight">PikaPlan assistant</p>
                   <p className="text-xs text-muted-foreground">Opened from: {scenario.where}</p>
                 </div>
               </div>
@@ -348,7 +348,7 @@ export function AssistantShowcase() {
           </div>
 
           <p className="mt-3 text-xs leading-5 text-muted-foreground">
-            Example conversation. In the app, Chakula answers your real questions and Apply changes your real plan. AI
+            Example conversation. In the app, PikaPlan answers your real questions and Apply changes your real plan. AI
             can make mistakes, so check ingredients and cooking times.
           </p>
         </Reveal>

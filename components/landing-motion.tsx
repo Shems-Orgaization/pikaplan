@@ -2,7 +2,6 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import type { StaticImageData } from "next/image"; // <-- Import this
 import {
   MotionConfig,
   animate,
@@ -12,8 +11,6 @@ import {
   useSpring,
   useTransform,
 } from "motion/react";
-
-import { Photo } from "@/components/landing-photo";
 
 export function MotionProvider({ children }: { children: ReactNode }) {
   return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
@@ -26,7 +23,7 @@ export function ScrollProgress() {
     <motion.div
       aria-hidden
       style={{ scaleX }}
-      className="fixed inset-x-0 top-0 z-60 h-1 origin-left bg-linear-to-r from-primary via-accent to-highlight"
+      className="fixed inset-x-0 top-0 z-60 h-1 origin-left bg-accent"
     />
   );
 }
@@ -92,40 +89,6 @@ export function CountUp({ to, suffix = "", className }: { to: number; suffix?: s
     <span ref={ref} className={className}>
       0{suffix}
     </span>
-  );
-}
-
-// Updated to accept StaticImageData or string for the image
-export function Marquee({ items }: { items: { name: string; cost: string; srcs: string | StaticImageData }[] }) {
-  const loop = [...items, ...items];
-  return (
-    <div className="overflow-hidden mask-[linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]">
-      <motion.ul
-        className="flex w-max"
-        animate={{ x: ["0%", "-50%"] }}
-        transition={{ duration: 35, repeat: Infinity, ease: "linear" }}
-      >
-        {loop.map((m, i) => (
-          <li key={i} className="pr-4">
-            <div className="group flex items-center gap-3 rounded-full border border-border bg-background py-2 pl-2 pr-6 shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg">
-              <span className="relative size-14 shrink-0 overflow-hidden rounded-full bg-secondary ring-2 ring-card">
-                <Photo
-                  srcs={m.srcs} // <-- Passed directly, no more array cast
-                  alt=""
-                  className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-110"
-                />
-              </span>
-              <span>
-                <span className="block text-sm font-bold leading-tight">{m.name}</span>
-                <span className="mt-1 block w-fit rounded-full bg-highlight px-2 py-0.5 text-[11px] font-bold text-highlight-foreground">
-                  {m.cost}
-                </span>
-              </span>
-            </div>
-          </li>
-        ))}
-      </motion.ul>
-    </div>
   );
 }
 

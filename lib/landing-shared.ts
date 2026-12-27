@@ -6,8 +6,8 @@ export const WRAP = "mx-auto w-full max-w-[80rem] px-4";
 
 export const NAV_LINKS = [
   { href: "#budget", label: "Budgets" },
-  { href: "#features", label: "Features" },
   { href: "#how-it-works", label: "How it works" },
+  { href: "#assistant", label: "Assistant" },
   { href: "#meals", label: "Meals" },
   { href: "#faq", label: "FAQ" },
 ];

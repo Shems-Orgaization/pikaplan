@@ -43,7 +43,13 @@ export async function updateSession(request: NextRequest) {
 
   const {
     data: { user },
+    error: authError,
   } = await supabase.auth.getUser();
+
+  // Stale/invalid refresh token: clear local cookies so the browser doesn't loop errors
+  if (authError) {
+    await supabase.auth.signOut({ scope: "local" });
+  }
 
   const pathname = request.nextUrl.pathname;
   const method = request.method.toUpperCase();
