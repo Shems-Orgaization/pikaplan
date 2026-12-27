@@ -28,7 +28,7 @@ const TIERS = [
   },
   {
     amount: 300,
-    tone: "bg-secondary text-secondary-foreground",
+    tone: "bg-card text-foreground",
     meals: [
       ["Chips Mayai", "KES 150–220", "30 min"],
       ["Ugali & Liver", "KES 160–230", "35 min"],
@@ -68,7 +68,7 @@ export function BudgetExplorer() {
               onClick={() => setAmount(t.amount)}
               whileHover={{ y: -4 }}
               whileTap={{ scale: 0.97 }}
-              className={`relative flex min-h-[150px] flex-col justify-between rounded-3xl p-5 text-left transition-[opacity,box-shadow] sm:min-h-[190px] sm:p-6 ${t.tone} ${focus} ${
+              className={`relative flex min-h-37.5 flex-col justify-between rounded-3xl p-5 text-left transition-[opacity,box-shadow] sm:min-h-[190px] sm:p-6 ${t.tone} ${focus} ${
                 active
                   ? "opacity-100 shadow-xl ring-4 ring-primary/35 ring-offset-2 ring-offset-background"
                   : "opacity-75 hover:opacity-100"
@@ -94,7 +94,7 @@ export function BudgetExplorer() {
       <div
         id="budget-panel"
         role="tabpanel"
-        className="rounded-3xl border border-border bg-card p-6 sm:p-8"
+        className="lg:border-l lg:border-border lg:pl-10"
       >
         <div className="flex items-center justify-between gap-3">
           <div>
@@ -115,7 +115,7 @@ export function BudgetExplorer() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="mt-6 grid gap-3"
+            className="mt-6"
           >
             {tier.meals.map(([name, cost, time], i) => (
               <motion.li
@@ -123,7 +123,7 @@ export function BudgetExplorer() {
                 initial={{ opacity: 0, x: -14 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: i * 0.07, duration: 0.3 }}
-                className="flex items-center justify-between gap-3 rounded-2xl bg-secondary/60 px-4 py-3.5"
+                className="flex items-center justify-between gap-3 border-b border-border py-4"
               >
                 <div className="min-w-0">
                   <p className="truncate font-bold">{name}</p>

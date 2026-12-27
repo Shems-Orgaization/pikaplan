@@ -1,3 +1,4 @@
+// components/auth-shell.tsx
 "use client";
 
 import Link from "next/link";
@@ -14,17 +15,7 @@ import {
 import { ArrowLeft, Eye, EyeOff, Loader2 } from "lucide-react";
 import { Photo } from "@/components/landing-photo";
 import { createClient } from "@/lib/supabase/client";
-import { LANDING_IMAGES } from "@/lib/landing-images";
-
-/*
-  Layout rules
-  - The page itself never scrolls: <main> is exactly one dynamic viewport tall.
-  - The form area is centred when it fits. On very short screens it scrolls
-    inside its own region (header stays put) so nothing is ever cut off.
-  - Pages with many fields (signup) pass `compact` to AuthShell: below 900px of
-    height their spacing and field heights tighten so everything still fits.
-    Short forms (login) keep the roomy default sizing.
-*/
+import { AUTH_IMAGES } from "@/lib/landing-images";
 
 const inputBase =
   "h-12 w-full rounded-xl border border-input bg-background px-4 text-base outline-none transition placeholder:text-muted-foreground/70 focus:border-accent focus:ring-2 focus:ring-accent/20";
@@ -34,10 +25,8 @@ const ring = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
 const ringOnGreen =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#17402E]";
 
-/** className for the <form> on short auth pages (login): roomy, evenly spaced. */
 export const authFormClass = "mt-6 grid gap-4";
 
-/** className for the <form> on long auth pages (signup): tightens on short screens. Use with <AuthShell compact>. */
 export const authFormCompactClass =
   "mt-4 grid gap-3.5 [@media(max-height:900px)]:mt-3 [@media(max-height:900px)]:gap-2.5";
 
@@ -46,9 +35,9 @@ const useCompact = () => useContext(CompactContext);
 
 // ---------- Brand panel (desktop only) ----------
 
-const ART: Record<"login" | "signup", { photo: keyof typeof LANDING_IMAGES; alt: string }> = {
-  login: { photo: "pilau", alt: "Beef pilau, spiced rice with tender beef" },
-  signup: { photo: "nyamaChoma", alt: "Charcoal-grilled beef with kachumbari" },
+const ART: Record<"login" | "signup", { photo: keyof typeof AUTH_IMAGES; alt: string }> = {
+  login: { photo: "login", alt: "PikaPlan sign in" },
+  signup: { photo: "signup", alt: "PikaPlan sign up" },
 };
 
 function BrandPanel({
@@ -66,7 +55,7 @@ function BrandPanel({
     <aside className="hidden p-4 lg:block lg:h-dvh">
       <div className="relative isolate flex h-full flex-col justify-between overflow-hidden rounded-[2rem] bg-[#0F2E21] p-8 text-white xl:p-10">
         <Photo
-          srcs={LANDING_IMAGES[art.photo]}
+          srcs={AUTH_IMAGES[art.photo]}
           alt={art.alt}
           className="absolute inset-0 -z-20 size-full object-cover object-center"
         />
@@ -100,29 +89,19 @@ const FADE_MS = 400;
 
 const useIsoLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-/**
- * Brand splash for small screens. Shows once per browser session, can be
- * skipped with a tap, and sits on top of the real page, so the form is already
- * loaded underneath when it fades away.
- */
 function MobileSplash() {
   const [phase, setPhase] = useState<"show" | "leaving" | "gone">("show");
 
-  // Already seen in this session? Remove it before the first paint.
   useIsoLayoutEffect(() => {
     try {
       if (sessionStorage.getItem(SPLASH_KEY)) setPhase("gone");
-    } catch {
-      /* storage blocked: just show the splash this time */
-    }
+    } catch {}
   }, []);
 
   const dismiss = useCallback(() => {
     try {
       sessionStorage.setItem(SPLASH_KEY, "1");
-    } catch {
-      /* ignore */
-    }
+    } catch {}
     setPhase((p) => (p === "show" ? "leaving" : p));
   }, []);
 
@@ -176,9 +155,7 @@ export function AuthShell({
   headline: string;
   text: string;
   children: ReactNode;
-  /** Show the brand splash on small screens (once per session). */
   splash?: boolean;
-  /** Tighten spacing and field heights on short screens (for long forms like signup). */
   compact?: boolean;
 }) {
   return (
@@ -212,7 +189,6 @@ export function AuthShell({
             </Link>
           </header>
 
-          {/* m-auto centres the form when it fits and falls back to top-aligned scrolling when it doesn't */}
           <div className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1">
             <div className={`m-auto w-full max-w-sm py-4 ${compact ? "[@media(max-height:900px)]:py-1" : ""}`}>{children}</div>
           </div>
@@ -273,7 +249,6 @@ export function PasswordField({
   onChange: (value: string) => void;
   autoComplete: string;
   hint?: string;
-  /** Optional element shown on the right of the label row, e.g. a "Forgot password?" link. */
   labelAction?: ReactNode;
 }) {
   const [show, setShow] = useState(false);
@@ -363,7 +338,7 @@ export function SubmitButton({
   );
 }
 
-// ---------- Optional Google helper (logic unchanged) ----------
+// ---------- Optional Google helper ----------
 
 export const googleEnabled = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === "true";
 
