@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import useSWR from "swr";
 import {
   ArrowLeft,
   CalendarPlus,
@@ -33,10 +34,13 @@ import { scaledAmount } from "@/lib/servings";
 import { addToShoppingList } from "@/lib/shopping-actions";
 import { localDateStr } from "@/lib/dates";
 import { useAssistant } from "@/components/assistant-provider";
+import { composePlate, decodeChoices, type PlateChoices, type PlateDetail } from "@/lib/plate";
 import { DetailCollections } from "./detail-collections";
 import { DetailCookMode } from "./detail-cook-mode";
 import { DetailCookLog } from "./detail-cook-log";
 import { DetailImageControls, type ImageUpdater } from "./detail-image-controls";
+import { PlateOptions } from "./detail-plate-options";
+import { MyTime, useMyTime } from "./detail-my-time";
 
 interface DetailProps {
   recipe: Recipe;
@@ -60,8 +64,24 @@ const defaultSlot = (m: Recipe["mealType"]): Slot =>
 const secondaryBtn =
   "inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-5 text-sm font-semibold transition hover:bg-secondary";
 
+const fetchPlate = async (url: string) => {
+  const res = await apiClient<PlateDetail>(url);
+  if (!res.ok) throw new Error(res.error);
+  return res.data;
+};
+
 /* ---------- Add to plan (small sheet) ---------- */
-function PlanModal({ recipe, servings, onClose }: { recipe: Recipe; servings: number; onClose: () => void }) {
+function PlanModal({
+  recipe,
+  servings,
+  choices,
+  onClose,
+}: {
+  recipe: Recipe;
+  servings: number;
+  choices: PlateChoices;
+  onClose: () => void;
+}) {
   const [date, setDate] = useState(localDateStr());
   const [slot, setSlot] = useState<Slot>(defaultSlot(recipe.mealType));
   const [saving, setSaving] = useState(false);
@@ -77,7 +97,13 @@ function PlanModal({ recipe, servings, onClose }: { recipe: Recipe; servings: nu
     setSaving(true);
     const res = await apiClient("/api/plans", {
       method: "POST",
-      body: JSON.stringify({ plan_date: date, meal_type: slot, recipe_id: recipe.id, servings }),
+      body: JSON.stringify({
+        plan_date: date,
+        meal_type: slot,
+        recipe_id: recipe.id,
+        servings,
+        plate_choices: choices,
+      }),
     });
     setSaving(false);
     if (!res.ok) {
@@ -142,7 +168,7 @@ function PlanModal({ recipe, servings, onClose }: { recipe: Recipe; servings: nu
 
 /* ---------- Page ---------- */
 export function Detail({
-  recipe,
+  recipe: baseRecipe,
   catalog,
   pantry,
   favorite,
@@ -162,8 +188,35 @@ export function Detail({
   const [logOpen, setLogOpen] = useState(false);
   const [addingShopping, setAddingShopping] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
-  const [servings, setServings] = useState(Math.min(8, Math.max(1, recipe.servings)));
+  const [servings, setServings] = useState(Math.min(8, Math.max(1, baseRecipe.servings)));
   const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
+
+  const [choices, setChoices] = useState<PlateChoices>({});
+  // Seed from ?choices=... once on mount (set by Planner when reopening a planned meal).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("choices");
+    const decoded = decodeChoices(raw);
+    if (Object.keys(decoded).length > 0) setChoices(decoded);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const { data: plate, error: plateError } = useSWR(
+    baseRecipe.userRecipe ? null : `/api/recipes/${baseRecipe.id}`,
+    fetchPlate,
+  );
+  const recipe = useMemo(
+    () =>
+      plate
+        ? composePlate(
+            { ...baseRecipe, plateParts: plate.plateParts, allergens: plate.allergens },
+            plate.parts,
+            choices,
+          )
+        : baseRecipe,
+    [plate, baseRecipe, choices],
+  );
+  const [myTime, setMyTime] = useMyTime(baseRecipe.id);
 
   // Photo: global (admin, shared) or personal (per user) mode
   const globalMode = process.env.NEXT_PUBLIC_RECIPE_IMAGE_MODE === "global";
@@ -171,6 +224,12 @@ export function Detail({
   const hasPhoto = globalMode ? Boolean(recipe.image) || preview?.id === recipe.id : Boolean(shownImages[recipe.id]);
 
   const factor = servings / Math.max(1, recipe.servings);
+  const scaledCost = {
+    min: Math.round(recipe.estimatedCost.min * factor),
+    max: Math.round(recipe.estimatedCost.max * factor),
+  };
+  const allergens = plate && "allergens" in recipe ? (recipe.allergens as string[]) : [];
+
   const missing = recipe.ingredients.filter((i) => !checked.includes(i.name) && !inPantry(i.name, pantry));
 
   const perServing = formatCost({
@@ -217,8 +276,8 @@ export function Detail({
   };
 
   const stats = [
-    { icon: Clock3, label: "Time", value: `${recipe.totalTime} min` },
-    { icon: Users, label: "Servings", value: String(recipe.servings) },
+    { icon: Clock3, label: "Time", value: myTime ? `${myTime.minutes} min · ${myTime.method}` : `${recipe.totalTime} min` },
+    { icon: Users, label: "Servings", value: String(servings) },
     { icon: ChefHat, label: "Difficulty", value: recipe.difficulty },
     { icon: Wallet, label: "Per serving", value: perServing },
   ];
@@ -281,6 +340,8 @@ export function Detail({
             ))}
           </dl>
 
+          <MyTime value={myTime} onSave={setMyTime} />
+
           <div className="mt-6 flex flex-wrap gap-2">
             <button
               type="button"
@@ -321,6 +382,12 @@ export function Detail({
           </div>
         </div>
       </section>
+
+      {plateError && <p role="alert" className="text-sm text-destructive">Swaps couldn&apos;t load. Refresh to try again.</p>}
+      {plate && (
+        <PlateOptions slots={plate.plateParts ?? []} parts={plate.parts} choices={choices} onChange={setChoices} />
+      )}
+      {allergens.length > 0 && <p className="text-sm font-semibold">Contains: {allergens.join(", ")}</p>}
 
       {/* BODY */}
       <section className="grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr] xl:grid-cols-[minmax(0,380px)_1fr_300px]">
@@ -422,10 +489,10 @@ export function Detail({
           <div className="rounded-3xl border border-border bg-card p-5">
             <h2 className="font-serif text-2xl">Approximate cost</h2>
             <p className="mt-3 inline-block rounded-full bg-highlight px-3 py-1 text-sm font-bold text-highlight-foreground">
-              {formatCost(recipe.estimatedCost)}
+              {formatCost(scaledCost)}
             </p>
             <p className="mt-2 text-sm text-muted-foreground">
-              for {recipe.servings} servings · {perServing} per serving
+              for {servings} servings · {perServing} per serving
             </p>
             <p className="mt-3 text-xs leading-5 text-muted-foreground">
               Approximate cost of ingredients only. Gas or charcoal not included.
@@ -477,7 +544,14 @@ export function Detail({
       </button>
 
       {collectionsOpen && <DetailCollections recipeId={recipe.id} onClose={() => setCollectionsOpen(false)} />}
-      {planOpen && <PlanModal recipe={recipe} servings={servings} onClose={() => setPlanOpen(false)} />}
+      {planOpen && (
+        <PlanModal
+          recipe={recipe}
+          servings={servings}
+          choices={choices}
+          onClose={() => setPlanOpen(false)}
+        />
+      )}
       {cookMode && (
         <DetailCookMode
           recipe={recipe}

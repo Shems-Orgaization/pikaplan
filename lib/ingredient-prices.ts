@@ -58,12 +58,14 @@ const PRICE_MAP: Record<string, [number, number, string]> = {
   "peas": [100, 150, "kg"],
   "green beans": [80, 120, "kg"],
   "passion fruit": [10, 20, "piece"],
+  "watermelon": [60, 100, "kg"],
 
   // ========== MEAT & FISH ==========
   "beef": [500, 700, "kg"],
   "chicken": [500, 700, "kg"],
   "kienyeji chicken": [700, 900, "kg"],
   "chicken breast": [600, 800, "kg"],
+  "tilapia": [400, 600, "kg"],
   "goat meat": [600, 800, "kg"],
   "goat intestines": [300, 500, "kg"],
   "beef liver": [400, 600, "kg"],
@@ -71,7 +73,6 @@ const PRICE_MAP: Record<string, [number, number, string]> = {
   "beef mince": [500, 700, "kg"],
   "mince": [500, 700, "kg"],
   "fish": [400, 600, "kg"],
-  "tilapia": [400, 600, "piece"],
   "omena": [300, 500, "kg"],
   "sausage": [40, 60, "piece"],
   "smokie": [30, 50, "piece"],

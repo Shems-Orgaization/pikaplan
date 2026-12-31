@@ -87,7 +87,7 @@ export function rankRecipes(
         ...match,
         score,
         explanation: `${match.explanation} ${
-          comradeScore >= 80 ? "Perfect for a quick comrade meal." : ""
+          comradeScore >= 80 ? "Perfect for a quick pocket meal." : ""
         } Weighted for your budget and time.`.trim(),
       };
     })

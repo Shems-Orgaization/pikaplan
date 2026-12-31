@@ -15,6 +15,7 @@ import { apiClient } from "@/lib/api-client";
 import { addToShoppingList } from "@/lib/shopping-actions";
 import { useAssistant } from "@/components/assistant-provider";
 import { inPantry } from "@/lib/pantry";
+import { composePlate, type PlateChoices, type PlateRecipe } from "@/lib/plate";
 
 interface Plan {
   id: string;
@@ -22,11 +23,13 @@ interface Plan {
   meal_type: "breakfast" | "lunch" | "dinner";
   recipe_id: string;
   servings: number;
+  plate_choices?: Record<string, string | null>;
+  recipes?: PlateRecipe | null;
 }
 
 interface PlannerProps {
   recipes: Recipe[];
-  open: (recipe: Recipe) => void;
+  open: (recipe: Recipe, choices?: PlateChoices) => void;
   shopping: string[];
   setShopping: (items: string[]) => void;
   pantry: string[];
@@ -64,6 +67,20 @@ const MEAL_SLOTS: { key: "breakfast" | "lunch" | "dinner"; label: string; icon: 
   { key: "dinner", label: "Dinner", icon: Moon },
 ];
 
+// Parse DB jsonb ({ "0": "id", "2": null }) into the number-keyed PlateChoices.
+function toChoices(raw: Record<string, string | null> | undefined): PlateChoices {
+  const out: PlateChoices = {};
+  if (!raw) return out;
+  for (const [k, v] of Object.entries(raw)) {
+    if (!/^\d{1,2}$/.test(k)) continue;
+    out[Number(k)] = v;
+  }
+  return out;
+}
+
+const hasChoices = (raw: Record<string, string | null> | undefined): boolean =>
+  !!raw && Object.keys(raw).length > 0;
+
 export function Planner({
   recipes: catalog,
   open,
@@ -75,6 +92,7 @@ export function Planner({
   const { openAssistant } = useAssistant();
   const [weekStart, setWeekStart] = useState<Date>(getMonday(new Date()));
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [partsById, setPartsById] = useState<Record<string, PlateRecipe>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -113,6 +131,11 @@ export function Planner({
     const res = await apiClient(`/api/plans?start=${startDateStr}&end=${endDateStr}`);
     if (res.ok) {
       setPlans(res.data.plans ?? []);
+      // Index the part dishes the API returned alongside the plans.
+      const parts = (res.data.parts ?? []) as PlateRecipe[];
+      const index: Record<string, PlateRecipe> = {};
+      for (const p of parts) index[p.id] = p;
+      setPartsById(index);
     } else {
       toast.error(res.error);
     }
@@ -172,14 +195,47 @@ export function Planner({
   };
 
   // ----- GENERATE SHOPPING LIST -----
+  // Compose each plan's plate with its saved choices so swapped ingredients
+  // appear in the list. Falls back to the plate's default ingredients when a
+  // plan has no parts or a part is missing from the response.
   const generateShoppingList = async () => {
     const allIngredients = new Set<string>();
-    plans.forEach((plan) => {
-      const recipe = catalog.find((r) => r.id === plan.recipe_id);
-      recipe?.ingredients.forEach((ing) => {
+    for (const plan of plans) {
+      const plate = plan.recipes ?? catalog.find((r) => r.id === plan.recipe_id);
+      if (!plate) continue;
+
+      let ingredients = plate.ingredients;
+
+      const partsArr = (plate as PlateRecipe).plateParts ?? [];
+      if (partsArr.length > 0) {
+        const partRecipes: PlateRecipe[] = [];
+        let ok = true;
+        for (const slot of partsArr) {
+          for (const id of [slot.dishId, ...slot.swaps]) {
+            const p = partsById[id];
+            if (p) partRecipes.push(p);
+          }
+        }
+        // Need the defaults at minimum; if the response was thin, skip compose.
+        for (const slot of partsArr) {
+          if (!partsById[slot.dishId]) { ok = false; break; }
+        }
+        if (ok) {
+          const choices = toChoices(plan.plate_choices);
+          const composed = composePlate(
+            plate as PlateRecipe,
+            partRecipes,
+            choices,
+          );
+          ingredients = composed.ingredients;
+        }
+      }
+
+      for (const ing of ingredients) {
         if (!inPantry(ing.name, pantry)) allIngredients.add(ing.name);
-      });
-    });
+      }
+    }
+
     if (allIngredients.size === 0) {
       toast.info(plans.length === 0 ? "No meals planned this week" : "Your pantry already covers this week");
       return;
@@ -371,6 +427,7 @@ export function Planner({
                     const plan = getPlanForSlot(date, slot.key);
                     const recipe = plan ? getRecipeForPlan(plan) : null;
                     const SlotIcon = slot.icon;
+                    const swapped = plan && hasChoices(plan.plate_choices);
 
                     return (
                       <div key={slot.key} className="flex flex-col gap-2">
@@ -382,7 +439,7 @@ export function Planner({
                         {plan && recipe ? (
                           <div className="group relative rounded-xl border border-border bg-background p-3 transition hover:border-accent/50">
                             <button
-                              onClick={() => open(recipe)}
+                              onClick={() => open(recipe, toChoices(plan.plate_choices))}
                               className="flex w-full items-start gap-3 text-left"
                             >
                               <div className="size-14 shrink-0 overflow-hidden rounded-lg">
@@ -398,6 +455,11 @@ export function Planner({
                                 <p className="mt-1 text-xs text-muted-foreground">
                                   {recipe.totalTime} min · {formatCost(recipe.estimatedCost)}
                                 </p>
+                                {swapped && (
+                                  <span className="mt-1 inline-block rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent">
+                                    Swapped
+                                  </span>
+                                )}
                               </div>
                             </button>
                             <button

@@ -1,10 +1,7 @@
 // lib/scripts/seed-recipes.ts
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
-import { batch01 } from '../seed-data/batch-01';
-import { batch02 } from '../seed-data/batch-02';
-import { batch03 } from '../seed-data/batch-03';
-import { batch04 } from '../seed-data/batch-04';
+import { catalogue, parts, plates } from '../seed-data/catalogue';
 import { transformManyV2, type SeedRecipeV2 } from '../seed-data/recipe-v2';
 
 // Load environment variables
@@ -22,15 +19,12 @@ if (!supabaseUrl || !supabaseServiceKey) {
 
 const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-// Add each new batch here as we create it (batch03, batch04, ...)
-const seedRecipes: SeedRecipeV2[] = [...batch01, ...batch02, ...batch03, ...batch04];
-
 const normalizeName = (name: string) =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** One dish = one id = one name. Throws before anything is written. */
 function assertNoDuplicates(recipes: SeedRecipeV2[]) {
-  const ids = new Map<string, string>();
+  const ids = new Set<string>();
   const names = new Map<string, string>();
   const problems: string[] = [];
 
@@ -38,7 +32,7 @@ function assertNoDuplicates(recipes: SeedRecipeV2[]) {
     if (ids.has(recipe.id)) {
       problems.push(`Duplicate id "${recipe.id}"`);
     }
-    ids.set(recipe.id, recipe.name);
+    ids.add(recipe.id);
 
     const key = normalizeName(recipe.name);
     const existing = names.get(key);
@@ -55,12 +49,12 @@ function assertNoDuplicates(recipes: SeedRecipeV2[]) {
 
 async function runSeed() {
   console.log('🌱 Starting recipe seed (v2 catalogue)...');
-  console.log(`📊 Found ${seedRecipes.length} recipes to seed`);
+  console.log(`📊 ${parts.length} parts + ${plates.length} plates = ${catalogue.length} recipes`);
 
-  assertNoDuplicates(seedRecipes);
+  assertNoDuplicates(catalogue);
 
-  // ✅ FIX: Drop image_url so re-seeding never overwrites saved photos
-  const dbRecipes = transformManyV2(seedRecipes).map(({ image_url, ...rest }) => rest);
+  // Drop image_url so re-seeding never overwrites saved photos
+  const dbRecipes = transformManyV2(catalogue).map(({ image_url, ...rest }) => rest);
 
   console.log('🔄 Upserting recipes...');
 
@@ -68,24 +62,24 @@ async function runSeed() {
   let successCount = 0;
 
   for (let i = 0; i < dbRecipes.length; i += batchSize) {
-    const batch = dbRecipes.slice(i, i + batchSize);
-    
-    // ✅ FIXED: Changed onConflict from 'id' to 'slug'
+    const batchNumber = i / batchSize + 1;
     const { data, error } = await supabase
       .from('recipes')
-      .upsert(batch, {
+      .upsert(dbRecipes.slice(i, i + batchSize), {
         onConflict: 'slug',
         ignoreDuplicates: false,
       })
       .select('id');
 
+    // Stop at the first failure, so plates are never saved without their parts.
     if (error) {
-      console.error(`❌ Error seeding batch ${i / batchSize + 1}:`, error);
-      continue;
+      throw new Error(
+        `Batch ${batchNumber} failed after ${successCount} recipes: ${error.message}`
+      );
     }
 
     successCount += data?.length || 0;
-    console.log(`✅ Batch ${i / batchSize + 1}: ${data?.length || 0} recipes upserted`);
+    console.log(`✅ Batch ${batchNumber}: ${data?.length || 0} recipes upserted`);
   }
 
   console.log(`✅ Successfully upserted ${successCount} of ${dbRecipes.length} recipes`);

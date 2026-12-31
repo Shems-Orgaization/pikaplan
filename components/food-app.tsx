@@ -10,6 +10,7 @@ import { toast } from "sonner";
 
 import { createClient as createSupabaseClient } from "@/lib/supabase/client";
 import { type Recipe } from "@/lib/recipes";
+import { recipeHref, type PlateChoices } from "@/lib/plate";
 import { Sidebar } from "@/components/sidebar";
 import { Topbar } from "@/components/topbar";
 import { AssistantProvider } from "@/components/assistant-provider";
@@ -62,6 +63,9 @@ const defaultReminders = { morning: true, lunch: true, evening: true };
 /** Views that have nothing to show without recipes. Explore has its own skeleton. */
 const CATALOG_VIEWS: View[] = ["home", "pantry", "planner", "meals", "surprise"];
 
+// Explore shows only real meals. Snacks are parts (fruit), not plates.
+const EXPLORE_MEAL_TYPES = new Set(["Breakfast", "Lunch", "Dinner"]);
+
 interface Session {
   userId: string;
   userEmail: string;
@@ -76,11 +80,6 @@ interface Session {
   userBudget: number;
 }
 
-/*
- * Every route renders its own <FoodApp />, so React state starts again on each page.
- * These variables live outside the component: they survive page changes and are
- * empty again after a full browser reload. They are only written in the browser.
- */
 let cachedSession: Session | null = null;
 let cachedCatalog: { recipes: Recipe[]; page: number; hasMore: boolean } = { recipes: [], page: 1, hasMore: true };
 let savedPreferences: string | null = null;
@@ -131,7 +130,6 @@ export function FoodApp({
   } = useSWR<RecipesResponse>(
     `/api/recipes?page=${page}&limit=200`,
     fetcher,
-    // Recipes are fetched once, then reused on every page.
     { revalidateOnFocus: false, shouldRetryOnError: false, revalidateIfStale: false }
   );
 
@@ -148,9 +146,7 @@ export function FoodApp({
     } else {
       setAllRecipes((prev) => {
         const existingIds = new Set(prev.map((r) => r.id));
-        const newRecipes = catalogResponse.recipes.filter(
-          (r) => !existingIds.has(r.id)
-        );
+        const newRecipes = catalogResponse.recipes.filter((r) => !existingIds.has(r.id));
         return [...prev, ...newRecipes];
       });
     }
@@ -163,17 +159,14 @@ export function FoodApp({
   }, [allRecipes, page, hasMore]);
 
   const catalog = allRecipes;
-  // True until we know what the catalogue contains, so "empty" is never shown too early.
   const catalogPending =
     !catalogError && catalog.length === 0 && (!catalogResponse || catalogResponse.recipes.length > 0);
 
-  // Each page starts from the cached values, so it has data on its first render.
   const [userId, setUserId] = useState<string | null>(cachedSession?.userId ?? null);
   const [userEmail, setUserEmail] = useState(cachedSession?.userEmail ?? "");
   const [userName, setUserName] = useState(cachedSession?.userName ?? "");
   const [isAdmin, setIsAdmin] = useState(cachedSession?.isAdmin ?? false);
 
-  // The URL decides the view. Changing page means changing the URL.
   const view = initialView;
   const [selected, setSelected] = useState<Recipe | null>(
     () =>
@@ -186,13 +179,12 @@ export function FoodApp({
   const [history, setHistory] = useState<string[]>(cachedSession?.history ?? []);
   const [pantry, setPantry] = useState<string[]>(cachedSession?.pantry ?? []);
   const [shopping, setShopping] = useState<string[]>(cachedSession?.shopping ?? []);
-  // A cached session only exists in the browser, so reading `document` here is safe.
   const [dark, setDark] = useState(
     () => cachedSession !== null && document.documentElement.classList.contains("dark")
   );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("All");
+  const [mealType, setMealType] = useState("");
   const [reminders, setReminders] = useState(cachedSession?.reminders ?? defaultReminders);
   const [notice, setNotice] = useState<string | null>(null);
   const [mounted, setMounted] = useState(cachedSession !== null);
@@ -253,7 +245,6 @@ export function FoodApp({
       }
       if (!active) return;
 
-      // Already loaded for this user on an earlier page: nothing to fetch again.
       if (cachedSession?.userId === data.user.id) return;
 
       clearSessionCache();
@@ -269,7 +260,6 @@ export function FoodApp({
       ]);
       if (!active) return;
 
-      // Stop here on failure. Continuing with empty values would save them over the user's data.
       if (!prefsRes.ok) {
         setLoadFailed(true);
         return;
@@ -294,7 +284,6 @@ export function FoodApp({
           read(store.shopping, []),
       };
 
-      // A new user has no saved row yet, so their first values must be saved.
       savedPreferences = prefs ? toPreferencesBody(loaded) : null;
 
       setFavorites(loaded.favorites);
@@ -310,7 +299,6 @@ export function FoodApp({
     return () => { active = false; };
   }, [router]);
 
-  // Keep the cache up to date for the next page.
   useEffect(() => {
     if (!mounted || !userId) return;
     cachedSession = {
@@ -329,7 +317,6 @@ export function FoodApp({
     localStorage.setItem(store.theme, JSON.stringify(dark ? "dark" : "light"));
   }, [dark, mounted]);
 
-  // Save only real changes. A save interrupted by a page change is picked up by the next page.
   useEffect(() => {
     if (!mounted || !userId) return;
     const body = toPreferencesBody({
@@ -444,11 +431,11 @@ export function FoodApp({
     return () => { active = false; };
   }, [initialView, selectedId, selected, catalog, router]);
 
-  const open = (recipe: Recipe) => {
+  // `open` now accepts optional plate choices; the URL carries them to Detail.
+  const open = (recipe: Recipe, choices?: PlateChoices) => {
     openedRecipes.set(recipe.id, recipe);
-    router.push(`/recipe/${recipe.id}`);
+    router.push(recipeHref(recipe.id, choices));
   };
-  // Changes made before the saved data arrives would be overwritten, so they are ignored.
   const toggle = (id: string) => {
     if (!mounted) return;
     setFavorites((current) => current.includes(id) ? current.filter((v) => v !== id) : [id, ...current]);
@@ -459,16 +446,19 @@ export function FoodApp({
   };
 
   const browse = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return catalog.filter((recipe) => {
-      const matchesCategory = category === "All" || category === "Comrade picks" || recipe.category === category || (category === "Breakfast" && recipe.mealType === "Breakfast");
-      const matchesQuery = !query || recipe.name.toLowerCase().includes(query.toLowerCase());
-      return matchesCategory && matchesQuery;
+      if (!EXPLORE_MEAL_TYPES.has(recipe.mealType)) return false;
+      if (mealType && recipe.mealType !== mealType) return false;
+      if (q && !recipe.name.toLowerCase().includes(q) && !recipe.description.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
     });
-  }, [category, query, catalog]);
+  }, [mealType, query, catalog]);
 
   const loved = favorites.map((id) => catalog.find((r) => r.id === id)).filter(Boolean) as Recipe[];
 
-  // ----- NAVIGATION -----
   const nav = (next: View | string) => {
     const target = next as View;
     setMobileOpen(false);
@@ -567,7 +557,26 @@ export function FoodApp({
                 />
               )}
 
-              {view === "browse" && <Explore recipes={browse} query={query} setQuery={setQuery} category={category} setCategory={setCategory} favorite={favorites} toggle={toggle} open={open} pantry={pantry} userBudget={userBudget} images={viewImages} hasMore={hasMore} isLoadingMore={isLoadingMore} onLoadMore={loadMore} totalLoaded={allRecipes.length} loading={catalogPending} />}
+              {view === "browse" && (
+                <Explore
+                  recipes={browse}
+                  query={query}
+                  setQuery={setQuery}
+                  mealType={mealType}
+                  setMealType={setMealType}
+                  favorite={favorites}
+                  toggle={toggle}
+                  open={open}
+                  pantry={pantry}
+                  userBudget={userBudget}
+                  images={viewImages}
+                  hasMore={hasMore}
+                  isLoadingMore={isLoadingMore}
+                  onLoadMore={loadMore}
+                  totalLoaded={allRecipes.length}
+                  loading={catalogPending}
+                />
+              )}
               {view === "pantry" && <Pantry recipes={catalog} pantry={pantry} setPantry={setPantry} open={open} shopping={shopping} setShopping={setShopping} images={viewImages} />}
               {view === "surprise" && <Surprise catalog={catalog} onCook={cook} open={open} images={viewImages} onSave={toggle} favorites={favorites} defaultBudget={userBudget} />}
               {view === "detail" && selected && <Detail key={selected.id} recipe={selected} catalog={catalog} pantry={pantry} favorite={favorites.includes(selected.id)} toggle={() => toggle(selected.id)} cook={() => cook(selected)} open={open} images={viewImages} onImageChange={setImageOverrides} onGlobalImageChange={setGlobalImage} canEditImage={process.env.NEXT_PUBLIC_RECIPE_IMAGE_MODE !== "global" || isAdmin} />}
