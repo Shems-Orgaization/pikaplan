@@ -2,23 +2,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Bean, Check, Clock3, Flame, Heart, LayoutGrid, Loader2, Pizza, Search,
-  SlidersHorizontal, Soup, Sparkles, Sunrise, Utensils, Wheat, X, Zap,
-  type LucideIcon,
-} from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { Clock3, Heart, Loader2, Search, Sparkles, Wallet, X } from "lucide-react";
 import { useAssistant } from "@/components/assistant-provider";
 
 import { type Recipe } from "@/lib/recipes";
 import { RecipeImage } from "@/components/recipe-image";
-import { pantryHits } from "@/lib/pantry";
 
 interface ExploreProps {
   recipes: Recipe[];
   query: string;
   setQuery: (q: string) => void;
-  category: string;
-  setCategory: (c: string) => void;
+  mealType: string;
+  setMealType: (m: string) => void;
   favorite: string[];
   toggle: (id: string) => void;
   open: (recipe: Recipe) => void;
@@ -32,49 +28,20 @@ interface ExploreProps {
   loading?: boolean;
 }
 
-type Sort = "match" | "cheapest" | "quickest";
-interface Ranked {
-  recipe: Recipe;
-  hits: number;
-}
+// "Supper" is the human label; the DB stores "Dinner". Empty value = All.
+const MEAL_TABS: { label: string; value: string }[] = [
+  { label: "All", value: "" },
+  { label: "Breakfast", value: "Breakfast" },
+  { label: "Lunch", value: "Lunch" },
+  { label: "Supper", value: "Dinner" },
+];
 
-const SORTS: Record<Sort, (a: Ranked, b: Ranked) => number> = {
-  match: (a, b) => b.hits - a.hits || a.recipe.estimatedCost.max - b.recipe.estimatedCost.max,
-  cheapest: (a, b) => a.recipe.estimatedCost.max - b.recipe.estimatedCost.max,
-  quickest: (a, b) => a.recipe.totalTime - b.recipe.totalTime,
+// Assistant may still send category / max_budget / max_time / sort / use_pantry.
+// Explore only honours query + mealType; everything else is ignored on purpose.
+type ExploreFilterPayload = {
+  query?: string;
+  mealType?: string;
 };
-
-const SORT_OPTIONS: { value: Sort; label: string }[] = [
-  { value: "match", label: "Best match" },
-  { value: "cheapest", label: "Cheapest" },
-  { value: "quickest", label: "Quickest" },
-];
-
-const CATEGORIES = ["All", "Comrade picks", "Breakfast", "Quick Meals", "Ugali", "Rice", "Chapati", "Beans"];
-
-const CATEGORY_ICONS: Record<string, LucideIcon> = {
-  All: LayoutGrid,
-  "Comrade picks": Flame,
-  Breakfast: Sunrise,
-  "Quick Meals": Zap,
-  Ugali: Wheat,
-  Rice: Soup,
-  Chapati: Pizza,
-  Beans: Bean,
-};
-
-const BUDGETS: { label: string; value: number | null }[] = [
-  { label: "Any", value: null },
-  { label: "Under 100", value: 100 },
-  { label: "Under 200", value: 200 },
-  { label: "Under 300", value: 300 },
-];
-
-const TIMES: { label: string; value: number | null }[] = [
-  { label: "Any", value: null },
-  { label: "Under 20 min", value: 20 },
-  { label: "Under 45 min", value: 45 },
-];
 
 function SkeletonCard() {
   return (
@@ -83,6 +50,7 @@ function SkeletonCard() {
       <div className="space-y-2 p-4">
         <div className="h-5 w-3/4 rounded bg-secondary" />
         <div className="h-3.5 w-full rounded bg-secondary" />
+        <div className="h-3.5 w-1/2 rounded bg-secondary" />
       </div>
     </div>
   );
@@ -92,8 +60,8 @@ export function Explore({
   recipes: list,
   query,
   setQuery,
-  category,
-  setCategory,
+  mealType,
+  setMealType,
   favorite,
   toggle,
   open,
@@ -106,64 +74,54 @@ export function Explore({
   totalLoaded = 0,
   loading = false,
 }: ExploreProps) {
-  const [maxBudget, setMaxBudget] = useState<number | null>(null);
-  const [maxTime, setMaxTime] = useState<number | null>(null);
-  const [sort, setSort] = useState<Sort>("match");
-  const [usePantry, setUsePantry] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const reduceMotion = useReducedMotion();
 
   const { openAssistant, registerFilters } = useAssistant();
+
+  // Register assistant filter handler. Accepts the superset payload the
+  // assistant still produces, applies only query + mealType, returns an undo
+  // that restores exactly what we changed.
   useEffect(() => {
     registerFilters((f) => {
-      const prev = { maxBudget, maxTime, sort, usePantry, category, query };
-      setMaxBudget(f.maxBudget ?? null);
-      setMaxTime(f.maxTime ?? null);
-      setSort(f.sort ?? "match");
-      setUsePantry(f.usePantry === true && pantry.length > 0);
-      setCategory(f.category ?? "All");
-      setQuery(f.query ?? "");
+      const prevQuery = query;
+      const prevMeal = mealType;
+      const next = f as ExploreFilterPayload;
+
+      if (typeof next.query === "string") setQuery(next.query);
+      if (typeof next.mealType === "string") {
+        const allowed = ["", "Breakfast", "Lunch", "Dinner"];
+        if (allowed.includes(next.mealType)) setMealType(next.mealType);
+      }
+
       return () => {
-        setMaxBudget(prev.maxBudget);
-        setMaxTime(prev.maxTime);
-        setSort(prev.sort);
-        setUsePantry(prev.usePantry);
-        setCategory(prev.category);
-        setQuery(prev.query);
+        setQuery(prevQuery);
+        setMealType(prevMeal);
       };
     });
     return () => registerFilters(null);
-  }, [registerFilters, maxBudget, maxTime, sort, usePantry, category, query, pantry.length, setCategory, setQuery]);
+  }, [registerFilters, query, mealType, setQuery, setMealType]);
 
-  const pantryOn = usePantry && pantry.length > 0;
+  const ranked = useMemo<Recipe[]>(() => {
+    const q = query.trim().toLowerCase();
+    return list.filter((recipe) => {
+      if (mealType && recipe.mealType !== mealType) return false;
+      if (q && !recipe.name.toLowerCase().includes(q) && !recipe.description.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [list, mealType, query]);
 
-  const ranked = useMemo<Ranked[]>(() => {
-    const out: Ranked[] = [];
-    for (const recipe of list) {
-      if (category === "Comrade picks" && !(recipe.isComradeFriendly || recipe.popularity >= 80)) continue;
-      if (maxBudget !== null && recipe.estimatedCost.max > maxBudget) continue;
-      if (maxTime !== null && recipe.totalTime > maxTime) continue;
-      const hits = pantryOn ? pantryHits(recipe, pantry) : 0;
-      if (pantryOn && hits === 0) continue;
-      out.push({ recipe, hits });
-    }
-    return out.sort(SORTS[sort]);
-  }, [list, category, maxBudget, maxTime, pantryOn, pantry, sort]);
-
-  const hasFilters =
-    maxBudget !== null || maxTime !== null || category !== "All" || query !== "" || usePantry || sort !== "match";
-  const activeCount = [maxBudget !== null, maxTime !== null, sort !== "match", usePantry].filter(Boolean).length;
+  const hasFilters = query !== "" || mealType !== "";
 
   const clearFilters = () => {
-    setMaxBudget(null);
-    setMaxTime(null);
-    setSort("match");
-    setUsePantry(false);
-    setCategory("All");
     setQuery("");
+    setMealType("");
   };
 
-  // Bottom sheet: Escape closes, page does not scroll behind it, focus moves in.
+  // Bottom sheet a11y: Escape closes, page doesn't scroll, focus moves in.
   useEffect(() => {
     if (!sheetOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSheetOpen(false);
@@ -177,54 +135,13 @@ export function Explore({
     };
   }, [sheetOpen]);
 
-  const chip = (active: boolean) => `filter-pill whitespace-nowrap ${active ? "filter-pill-active" : ""}`;
-
-  const budgetChips = BUDGETS.map((b) => (
-    <button key={b.label} type="button" aria-pressed={maxBudget === b.value} className={chip(maxBudget === b.value)} onClick={() => setMaxBudget(b.value)}>
-      {b.label}
-    </button>
-  ));
-
-  const timeChips = TIMES.map((t) => (
-    <button key={t.label} type="button" aria-pressed={maxTime === t.value} className={chip(maxTime === t.value)} onClick={() => setMaxTime(t.value)}>
-      {t.label}
-    </button>
-  ));
-
-  const sortSelect = (
-    <select
-      aria-label="Sort meals"
-      value={sort}
-      onChange={(e) => {
-        const found = SORT_OPTIONS.find((o) => o.value === e.target.value);
-        if (found) setSort(found.value);
-      }}
-      className="h-10 rounded-full border border-border bg-card px-4 text-sm font-semibold text-foreground"
-    >
-      {SORT_OPTIONS.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-
-  const pantryToggle = (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={usePantry}
-      disabled={pantry.length === 0}
-      title={pantry.length === 0 ? "Add items in Pantry first" : undefined}
-      onClick={() => setUsePantry((v) => !v)}
-      className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-        usePantry ? "border-accent bg-accent text-accent-foreground" : "border-border bg-card text-foreground hover:bg-secondary"
-      }`}
-    >
-      <Check className="size-4" />
-      Use my pantry
-    </button>
-  );
+  // Entrance animation: subtle, respects reduced motion, no re-trigger on re-filter.
+  const cardMotion = reduceMotion
+    ? {}
+    : {
+        initial: { opacity: 0, y: 12 },
+        animate: { opacity: 1, y: 0 },
+      };
 
   return (
     <div className="flex flex-col gap-5">
@@ -243,7 +160,7 @@ export function Explore({
             <input
               type="search"
               aria-label="Search meals"
-              placeholder="Search meals, e.g. mukimo"
+              placeholder="Search meals, e.g. ugali"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
@@ -255,48 +172,44 @@ export function Explore({
             onClick={() => setSheetOpen(true)}
             className="relative inline-flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-semibold md:hidden"
           >
-            <SlidersHorizontal className="size-4" />
-            Filters
-            {activeCount > 0 && (
+            <Search className="size-4" />
+            Meals
+            {mealType !== "" && (
               <span className="flex size-5 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-accent-foreground">
-                {activeCount}
+                1
               </span>
             )}
           </button>
 
-          <div className="hidden flex-wrap items-center gap-2 md:flex">
-            <span className="mx-1 h-5 w-px bg-border" />
-            {budgetChips}
-            <span className="mx-1 h-5 w-px bg-border" />
-            {timeChips}
-            <span className="mx-1 h-5 w-px bg-border" />
-            {sortSelect}
-            {pantryToggle}
-            {hasFilters && (
-              <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 px-2 text-sm font-semibold text-accent hover:underline">
-                <X className="size-3.5" />
-                Clear
-              </button>
-            )}
-          </div>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="hidden items-center gap-1 px-2 text-sm font-semibold text-accent hover:underline md:inline-flex"
+            >
+              <X className="size-3.5" />
+              Clear
+            </button>
+          )}
         </div>
 
+        {/* Meal tabs: All / Breakfast / Lunch / Supper (= Dinner) */}
         <div className="-mx-1 mt-3 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
-          {CATEGORIES.map((c) => {
-            const Icon = CATEGORY_ICONS[c] ?? Utensils;
-            const active = category === c;
+          {MEAL_TABS.map((t) => {
+            const active = mealType === t.value;
             return (
               <button
-                key={c}
+                key={t.label}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setCategory(c)}
-                className={`flex min-w-[76px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-3 py-2 text-[11px] font-semibold transition ${
-                  active ? "bg-secondary text-accent ring-1 ring-accent/40" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                onClick={() => setMealType(t.value)}
+                className={`shrink-0 rounded-2xl px-4 py-2 text-sm font-semibold transition ${
+                  active
+                    ? "bg-secondary text-accent ring-1 ring-accent/40"
+                    : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                 }`}
               >
-                <Icon className="size-5" />
-                <span className="whitespace-nowrap">{c}</span>
+                {t.label}
               </button>
             );
           })}
@@ -314,7 +227,11 @@ export function Explore({
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card p-12 text-center">
           <Search className="size-8 text-muted-foreground" />
           <p className="font-serif text-xl">No meals match these filters.</p>
-          <button type="button" onClick={clearFilters} className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90">
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90"
+          >
             Clear filters
           </button>
           <button
@@ -334,12 +251,18 @@ export function Explore({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
-            {ranked.map(({ recipe, hits }) => {
+            {ranked.map((recipe, index) => {
               const saved = favorite.includes(recipe.id);
               const fits = recipe.estimatedCost.max <= userBudget;
               return (
-                <article
+                <motion.article
                   key={recipe.id}
+                  {...cardMotion}
+                  transition={
+                    reduceMotion
+                      ? undefined
+                      : { duration: 0.28, delay: Math.min(index * 0.02, 0.2), ease: [0.22, 1, 0.36, 1] }
+                  }
                   className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition duration-300 hover:-translate-y-1 hover:border-accent/40 hover:shadow-lg"
                 >
                   <button
@@ -382,19 +305,26 @@ export function Explore({
                     <Heart className={`size-4 ${saved ? "fill-current" : ""}`} />
                   </button>
 
-                  <button type="button" onClick={() => open(recipe)} className="flex flex-1 flex-col p-3 text-left sm:p-4">
+                  <button
+                    type="button"
+                    onClick={() => open(recipe)}
+                    className="flex flex-1 flex-col p-3 text-left sm:p-4"
+                  >
                     <h2 className="font-serif text-lg leading-snug text-foreground transition-colors group-hover:text-accent sm:text-xl">
                       {recipe.name}
                     </h2>
-                    <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">{recipe.description}</p>
-                    {pantryOn && (
-                      <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-accent">
-                        <Check className="size-3.5" />
-                        {hits} of {recipe.ingredients.length} in your pantry
-                      </p>
-                    )}
+                    <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{recipe.description}</p>
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      <span className="rounded-full bg-secondary px-2 py-1 text-secondary-foreground">
+                        {recipe.difficulty}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-1 text-secondary-foreground">
+                        <Wallet className="size-3" />
+                        KES {recipe.estimatedCost.min}–{recipe.estimatedCost.max}
+                      </span>
+                    </div>
                   </button>
-                </article>
+                </motion.article>
               );
             })}
           </div>
@@ -412,46 +342,80 @@ export function Explore({
               </button>
             </div>
           ) : (
-            <p className="py-4 text-center text-sm text-muted-foreground">That&apos;s all {totalLoaded} meals for now.</p>
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              That&apos;s all {totalLoaded} meals for now.
+            </p>
           )}
         </>
       )}
 
-      {/* MOBILE FILTER SHEET */}
+      {/* MOBILE MEAL-TAB SHEET (search + tabs only) */}
       {sheetOpen && (
         <div className="fixed inset-0 z-[80] md:hidden">
-          <button type="button" aria-label="Close filters" className="absolute inset-0 bg-foreground/50" onClick={() => setSheetOpen(false)} />
+          <button
+            type="button"
+            aria-label="Close"
+            className="absolute inset-0 bg-foreground/50"
+            onClick={() => setSheetOpen(false)}
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="filters-title"
+            aria-labelledby="meals-title"
             className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl border border-border bg-card p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex items-center justify-between">
-              <h2 id="filters-title" className="font-serif text-2xl">
-                Filters
+              <h2 id="meals-title" className="font-serif text-2xl">
+                Meals
               </h2>
-              <button ref={closeRef} type="button" aria-label="Close filters" onClick={() => setSheetOpen(false)} className="rounded-lg p-2 hover:bg-secondary">
+              <button
+                ref={closeRef}
+                type="button"
+                aria-label="Close"
+                onClick={() => setSheetOpen(false)}
+                className="rounded-lg p-2 hover:bg-secondary"
+              >
                 <X className="size-5" />
               </button>
             </div>
 
-            <p className="eyebrow mt-5">Budget</p>
-            <div className="mt-2 flex flex-wrap gap-2">{budgetChips}</div>
-
-            <p className="eyebrow mt-5">Time</p>
-            <div className="mt-2 flex flex-wrap gap-2">{timeChips}</div>
-
-            <p className="eyebrow mt-5">Sort by</p>
-            <div className="mt-2">{sortSelect}</div>
-
-            <div className="mt-5">{pantryToggle}</div>
+            <p className="eyebrow mt-5">Meal</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {MEAL_TABS.map((t) => {
+                const active = mealType === t.value;
+                return (
+                  <button
+                    key={t.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setMealType(t.value);
+                      setSheetOpen(false);
+                    }}
+                    className={`filter-pill ${active ? "filter-pill-active" : ""}`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
 
             <div className="mt-6 flex gap-2">
-              <button type="button" onClick={clearFilters} className="flex-1 rounded-full border border-border px-4 py-3 text-sm font-semibold hover:bg-secondary">
+              <button
+                type="button"
+                onClick={() => {
+                  clearFilters();
+                  setSheetOpen(false);
+                }}
+                className="flex-1 rounded-full border border-border px-4 py-3 text-sm font-semibold hover:bg-secondary"
+              >
                 Clear all
               </button>
-              <button type="button" onClick={() => setSheetOpen(false)} className="flex-1 rounded-full bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground hover:opacity-90">
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                className="flex-1 rounded-full bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground hover:opacity-90"
+              >
                 Show {ranked.length} meal{ranked.length === 1 ? "" : "s"}
               </button>
             </div>

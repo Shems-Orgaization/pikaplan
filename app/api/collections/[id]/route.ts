@@ -1,6 +1,7 @@
 // app/api/collections/[id]/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { mapDbRecipe } from "@/lib/recipe-mapper";
 
 const MAX_ITEMS = 500;
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -60,23 +61,7 @@ export async function GET(
 
   const recipesMap: Record<string, any> = {};
   for (const r of recipes ?? []) {
-    recipesMap[r.id] = {
-      id: r.id,
-      slug: r.slug,
-      name: r.name,
-      description: r.description,
-      category: r.category,
-      mealType: r.meal_type,
-      ingredients: r.ingredients,
-      instructions: r.instructions,
-      totalTime: r.total_time_minutes,
-      servings: r.servings,
-      difficulty: r.difficulty === "medium" ? "Medium" : "Easy",
-      estimatedCost: { min: r.cost_min_kes, max: r.cost_max_kes },
-      image: r.image_url,
-      tags: r.tags ?? [],
-      dietaryInfo: r.dietary_tags ?? [],
-    };
+    recipesMap[r.id] = mapDbRecipe(r);
   }
 
   const enrichedItems = (items ?? [])

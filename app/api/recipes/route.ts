@@ -1,6 +1,7 @@
 // app/api/recipes/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { mapDbRecipe } from "@/lib/recipe-mapper";
 
 // Reads a whole number from the URL. Bad or missing values fall back to `fallback`.
 function intParam(value: string | null, fallback: number, min: number, max: number): number {
@@ -25,10 +26,11 @@ export async function GET(request: NextRequest) {
   let builder = supabase
     .from("recipes")
     .select("*", { count: "exact" })
-    .eq("is_published", true);
+    .eq("is_published", true)
+    .eq("dish_role", "meal");
 
   if (query) builder = builder.or(`name.ilike.%${query}%,description.ilike.%${query}%`);
-  if (category && category !== "All" && category !== "Comrade Favorites") builder = builder.eq("category", category);
+  if (category && category !== "All") builder = builder.eq("category", category);
   if (mealType) builder = builder.eq("meal_type", mealType);
   if (Number.isFinite(maxTime) && maxTime > 0) builder = builder.lte("total_time_minutes", maxTime);
   if (Number.isFinite(maxCost) && maxCost > 0) builder = builder.lte("cost_min_kes", maxCost);
@@ -40,30 +42,7 @@ export async function GET(request: NextRequest) {
 
   if (error) return NextResponse.json({ error: "Unable to load recipes." }, { status: 500 });
 
-  const recipes = (data ?? []).map((recipe) => ({
-    id: recipe.id,
-    slug: recipe.slug,
-    name: recipe.name,
-    description: recipe.description,
-    category: recipe.category,
-    mealType: recipe.meal_type,
-    ingredients: recipe.ingredients,
-    instructions: recipe.instructions,
-    prepTime: Math.max(5, recipe.total_time_minutes - 10),
-    cookTime: recipe.total_time_minutes,
-    totalTime: recipe.total_time_minutes,
-    servings: recipe.servings,
-    difficulty: recipe.difficulty === "medium" ? "Medium" : "Easy",
-    estimatedCost: { min: recipe.cost_min_kes, max: recipe.cost_max_kes },
-    equipment: ["Sufuria", "Wooden spoon"],
-    image: recipe.image_url ?? null,
-    tags: recipe.tags ?? [],
-    dietaryInfo: recipe.dietary_tags ?? [],
-    allergens: recipe.allergens ?? [],
-    popularity: recipe.comrade_score ?? 0,
-    budgetTier: recipe.budget_tier ?? 500,
-    isComradeFriendly: recipe.is_comrade_friendly ?? false,
-  }));
+  const recipes = (data ?? []).map(mapDbRecipe);
 
   const total = count ?? recipes.length;
   const hasMore = offset + recipes.length < total;

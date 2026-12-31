@@ -3,6 +3,9 @@
 export type CostRange = { min: number; max: number };
 export type Ingredient = { name: string; amount: string; qty?: number | null; unit?: string };
 
+export type DishRole = "meal" | "base" | "protein" | "greens" | "drink" | "fruit";
+export type PlatePart = { dishId: string; swaps: string[]; optional: boolean };
+
 export type Recipe = {
   id: string;
   name: string;
@@ -23,7 +26,9 @@ export type Recipe = {
   dietaryInfo: string[];
   popularity: number;
   slug?: string;
-  isComradeFriendly?: boolean;
+  isPocketFriendly?: boolean;
+  dishRole?: DishRole;
+  plateParts?: PlatePart[];
   userRecipe?: boolean;
 };
 
@@ -55,7 +60,7 @@ const base = (
   estimatedCost: { min: 80, max: 150 },
   equipment: ["Sufuria", "Wooden spoon"],
   image: null,
-  tags: ["Comrade-friendly"],
+  tags: ["Pocket-friendly"],
   dietaryInfo: [],
   popularity: 80,
   ...overrides,
@@ -135,7 +140,7 @@ export const recipes: Recipe[] = [
     totalTime: 35,
     cookTime: 28,
     estimatedCost: { min: 100, max: 170 },
-    tags: ["Batch-cook", "Comrade-friendly"],
+    tags: ["Batch-cook", "Pocket-friendly"],
     image: localPhoto("beans-rice"),
   }),
   base({
@@ -211,7 +216,7 @@ export const recipes: Recipe[] = [
     ],
     totalTime: 20,
     estimatedCost: { min: 130, max: 220 },
-    tags: ["Comrade-friendly"],
+    tags: ["Pocket-friendly"],
     image: photo("photo-1601050690597-df0568f70950"),
   }),
   base({

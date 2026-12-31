@@ -1,6 +1,7 @@
 // app/api/surprise/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { mapDbRecipe } from "@/lib/recipe-mapper";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const ACTIONS = ["shown", "cooked", "saved", "skipped"] as const;
@@ -68,27 +69,30 @@ export async function GET(request: NextRequest) {
 
   const [prefRes, logRes] = await Promise.all([
     supabase.from("user_preferences").select("favorites, pantry").eq("user_id", user.id).maybeSingle(),
-    supabase.from("user_cooking_log").select("recipe_id").eq("user_id", user.id).order("cooked_at", { ascending: false }).limit(30),
+    supabase.from("user_cooking_log").select("recipe_id").eq("user_id", user.id).order("cooked_at", { ascending: false }).limit(100),
   ]);
   if (prefRes.error || logRes.error) return errJson("Unable to load.", "db_error", 500);
 
-  const pantry: string[] = Array.isArray(prefRes.data?.pantry)
-    ? (prefRes.data!.pantry as unknown[]).filter((x): x is string => typeof x === "string")
-    : [];
-  const recentlyCooked = new Set(
-    (logRes.data ?? [])
-      .map((l) => l.recipe_id)
-      .filter((x): x is string => typeof x === "string")
-  );
+  const toStrings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : [];
+  const pantry = toStrings(prefRes.data?.pantry);
+  const favourites = new Set(toStrings(prefRes.data?.favorites));
+
+  const cookCounts = new Map<string, number>();
+  for (const log of logRes.data ?? []) {
+    if (typeof log.recipe_id === "string") {
+      cookCounts.set(log.recipe_id, (cookCounts.get(log.recipe_id) ?? 0) + 1);
+    }
+  }
 
   let builder = supabase
     .from("recipes")
     .select("*")
     .eq("is_published", true)
-    .eq("is_comrade_friendly", true)
+    .eq("dish_role", "meal")
     .lte("total_time_minutes", maxTime)
     .lte("cost_min_kes", budget)
-    .limit(80);
+    .limit(500);
   if (mealType) builder = builder.eq("meal_type", mealType);
   if (difficulty) builder = builder.eq("difficulty", difficulty.toLowerCase());
   if (category) builder = builder.eq("category", category);
@@ -97,40 +101,30 @@ export async function GET(request: NextRequest) {
   if (error) return errJson("Unable to load.", "db_error", 500);
 
   const scored = (recipes ?? [])
-    .filter((r) => !recentlyCooked.has(r.id))
     .map((r) => {
       const ingredients: { name: string }[] = Array.isArray(r.ingredients) ? r.ingredients : [];
       const pantryMatches = ingredients.filter((ing) =>
         typeof ing?.name === "string" &&
         pantry.some((p) => ing.name.toLowerCase().includes(p.toLowerCase()) || p.toLowerCase().includes(ing.name.toLowerCase()))
       );
+      const timesCooked = cookCounts.get(r.id) ?? 0;
+
+      const cookedScore = Math.min(timesCooked, 5) * 20;
+      const favouriteScore = favourites.has(r.id) ? 100 : 0;
+      const easyScore = r.difficulty !== "medium" && r.total_time_minutes <= 30 ? 100 : 0;
       const pantryScore = ingredients.length > 0 ? (pantryMatches.length / ingredients.length) * 100 : 0;
-
-      const budgetScore = r.cost_min_kes <= budget ? 100 : Math.max(0, 100 - ((r.cost_min_kes - budget) / Math.max(budget, 1)) * 100);
-      const timeScore = r.total_time_minutes <= maxTime ? 100 : Math.max(0, 100 - (r.total_time_minutes - maxTime) * 3);
       const freshnessScore = excludeIds.has(r.id) ? 20 : 100;
-      const comradeScore = r.comrade_score ?? 0;
 
-      const score = Math.round(pantryScore * 0.3 + budgetScore * 0.2 + timeScore * 0.2 + freshnessScore * 0.15 + comradeScore * 0.15);
+      const score = Math.round(cookedScore * 0.3 + favouriteScore * 0.25 + easyScore * 0.2 + pantryScore * 0.15 + freshnessScore * 0.1);
 
       const reasons: string[] = [];
+      if (timesCooked >= 2) reasons.push("You cook this often");
+      if (favourites.has(r.id)) reasons.push("One of your favourites");
+      if (easyScore > 0) reasons.push("Quick and easy");
       if (pantryMatches.length >= 3) reasons.push(`${pantryMatches.length} ingredients in pantry`);
-      if (r.total_time_minutes <= 30) reasons.push("Quick to cook");
-      if (r.cost_min_kes <= 150) reasons.push("Budget-friendly");
-      if (!excludeIds.has(r.id)) reasons.push("Fresh pick");
 
       return {
-        recipe: {
-          id: r.id, slug: r.slug, name: r.name, description: r.description, category: r.category,
-          mealType: r.meal_type, ingredients: r.ingredients, instructions: r.instructions,
-          prepTime: Math.max(5, r.total_time_minutes - 10), cookTime: r.total_time_minutes,
-          totalTime: r.total_time_minutes, servings: r.servings,
-          difficulty: r.difficulty === "medium" ? "Medium" : "Easy",
-          estimatedCost: { min: r.cost_min_kes, max: r.cost_max_kes },
-          equipment: ["Sufuria", "Wooden spoon"], image: r.image_url ?? "",
-          tags: r.tags ?? [], dietaryInfo: r.dietary_tags ?? [], allergens: r.allergens ?? [],
-          popularity: r.comrade_score ?? 0, budgetTier: r.budget_tier ?? 500,
-        },
+        recipe: mapDbRecipe(r),
         score, pantryMatches: pantryMatches.map((p) => p.name), reasons, isNew: !excludeIds.has(r.id),
       };
     })

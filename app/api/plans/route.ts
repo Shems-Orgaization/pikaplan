@@ -1,11 +1,13 @@
-// app/api/plans/route.ts import 
+// app/api/plans/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { mapDbRecipe } from "@/lib/recipe-mapper";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MEAL_TYPES = ["breakfast", "lunch", "dinner"] as const;
 const MAX_PLANS = 500;
+const MAX_CHOICE_SLOTS = 12;
 
 async function userClient() {
   const supabase = await createClient();
@@ -23,7 +25,23 @@ function isIsoDate(s: string): boolean {
   return !Number.isNaN(d.getTime());
 }
 
-// ----- GET: Fetch plans for date range -----
+function sanitizeChoices(value: unknown): { ok: true; value: Record<string, string | null> } | { ok: false; code: string } {
+  if (value === undefined || value === null) return { ok: true, value: {} };
+  if (typeof value !== "object" || Array.isArray(value)) return { ok: false, code: "plate_choices_invalid" };
+  const out: Record<string, string | null> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (count >= MAX_CHOICE_SLOTS) return { ok: false, code: "plate_choices_too_many" };
+    if (!/^\d{1,2}$/.test(k)) return { ok: false, code: "plate_choices_key_invalid" };
+    if (v === null) { out[k] = null; count++; continue; }
+    if (typeof v !== "string" || !ID_RE.test(v)) return { ok: false, code: "plate_choices_value_invalid" };
+    out[k] = v;
+    count++;
+  }
+  return { ok: true, value: out };
+}
+
+// ----- GET: Fetch plans for date range (plus every part dish the plans reference) -----
 export async function GET(request: NextRequest) {
   const { supabase, user } = await userClient();
   if (!user) return errJson("Unauthorized", "unauthorized", 401);
@@ -43,12 +61,14 @@ export async function GET(request: NextRequest) {
       meal_type,
       recipe_id,
       servings,
+      plate_choices,
       created_at,
       updated_at,
       recipes:recipe_id (
         id, slug, name, description, category, meal_type,
         total_time_minutes, cost_min_kes, cost_max_kes, servings,
-        difficulty, image_url, ingredients, instructions, tags, dietary_tags
+        difficulty, image_url, ingredients, instructions, tags, dietary_tags,
+        allergens, plate_parts
       )
     `)
     .eq("user_id", user.id);
@@ -61,7 +81,36 @@ export async function GET(request: NextRequest) {
     .limit(MAX_PLANS);
 
   if (error) return errJson("Unable to load meal plans.", "db_error", 500);
-  return NextResponse.json({ plans: data ?? [] });
+
+  // Collect every part id across all planned plates, then fetch those rows once.
+  const partIdSet = new Set<string>();
+  for (const plan of data ?? []) {
+    const plate = (plan as { recipes?: { plate_parts?: unknown } }).recipes;
+    const parts = plate?.plate_parts;
+    if (Array.isArray(parts)) {
+      for (const p of parts) {
+        const slot = p as { dishId?: unknown; swaps?: unknown };
+        if (typeof slot.dishId === "string") partIdSet.add(slot.dishId);
+        if (Array.isArray(slot.swaps)) {
+          for (const s of slot.swaps) if (typeof s === "string") partIdSet.add(s);
+        }
+      }
+    }
+  }
+
+  let parts: ReturnType<typeof mapDbRecipe>[] = [];
+  if (partIdSet.size > 0) {
+    const ids = Array.from(partIdSet).slice(0, 400); // keep the IN list bounded
+    const { data: partRows, error: partErr } = await supabase
+      .from("recipes")
+      .select("*")
+      .eq("is_published", true)
+      .in("id", ids);
+    if (partErr) return errJson("Unable to load meal plans.", "db_error", 500);
+    parts = (partRows ?? []).map(mapDbRecipe);
+  }
+
+  return NextResponse.json({ plans: data ?? [], parts });
 }
 
 // ----- POST: Create/update a meal plan -----
@@ -78,7 +127,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { plan_date, meal_type, recipe_id, servings } = body as Record<string, unknown>;
+  const { plan_date, meal_type, recipe_id, servings, plate_choices } = body as Record<string, unknown>;
 
   if (typeof plan_date !== "string" || !isIsoDate(plan_date)) {
     return errJson("plan_date invalid.", "plan_date_invalid", 400);
@@ -98,7 +147,9 @@ export async function POST(request: NextRequest) {
     servingsVal = Math.round(servings);
   }
 
-  // Verify recipe exists (owner is not required — public recipes; but ensure id valid).
+  const choices = sanitizeChoices(plate_choices);
+  if (!choices.ok) return errJson("plate_choices invalid.", choices.code, 400);
+
   const { data: recipe, error: rErr } = await supabase
     .from("recipes")
     .select("id")
@@ -116,6 +167,7 @@ export async function POST(request: NextRequest) {
         meal_type,
         recipe_id,
         servings: servingsVal,
+        plate_choices: choices.value,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,plan_date,meal_type" }
@@ -173,7 +225,6 @@ export async function DELETE(request: NextRequest) {
       .delete()
       .eq("user_id", user.id);
     if (endDate) {
-      // Cap range to 60 days
       const startMs = new Date(date + "T00:00:00Z").getTime();
       const endMs = new Date(endDate + "T00:00:00Z").getTime();
       if (endMs - startMs > 60 * 24 * 60 * 60 * 1000) {
